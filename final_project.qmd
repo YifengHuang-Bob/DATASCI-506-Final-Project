@@ -379,6 +379,320 @@ is.function(simulate_standardized_means)
 
 
 
+# 3. Evaluation Metric Functions
+
+## 3.1 Kolmogorov Distance
+
+```{r}
+#' Calculate the empirical Kolmogorov distance
+#'
+#' Computes the maximum absolute difference between the empirical
+#' CDF of standardized sample means and the standard normal CDF.
+#' Both sides of empirical CDF jumps are considered, including ties.
+#'
+#' @param z A numeric vector of simulated standardized sample means.
+#'
+#' @return A numeric scalar giving the empirical Kolmogorov distance.
+kolmogorov_distance <- function(z) {
+  
+  stopifnot(
+    is.numeric(z),
+    !is.complex(z),
+    is.null(dim(z)),
+    length(z) > 0,
+    all(is.finite(z))
+  )
+  
+  z_sorted <- sort(z)
+  B <- length(z_sorted)
+  i <- seq_len(B)
+  
+  phi <- pnorm(z_sorted)
+  
+  d_plus <- max(i / B - phi)
+  d_minus <- max(phi - (i - 1) / B)
+  
+  return(max(d_plus, d_minus))
+}
+
+is.function(kolmogorov_distance)
+
+kolmogorov_distance(c(-1, 0, 1, 2))
+```
+
+## 3.2 CI Coverage and Noncoverage Probabilities
+
+```{r}
+#' Calculate empirical confidence interval coverage
+#'
+#' Computes the coverage rate, coverage error, and lower-tail
+#' and upper-tail noncoverage probabilities using standardized
+#' sample means.
+#'
+#' @param z A numeric vector of simulated standardized sample means.
+#' @param confidence_level Nominal confidence level of the interval.
+#'
+#' @return A named numeric vector containing the four coverage metrics.
+calculate_coverage <- function(z, confidence_level = 0.95) {
+  
+  stopifnot(
+    is.numeric(z),
+    !is.complex(z),
+    is.null(dim(z)),
+    length(z) > 0,
+    all(is.finite(z)),
+    length(confidence_level) == 1L,
+    is.finite(confidence_level),
+    confidence_level > 0,
+    confidence_level < 1
+  )
+  
+  critical_value <- qnorm((1 + confidence_level) / 2)
+  
+  coverage <- mean(abs(z) <= critical_value)
+  coverage_error <- coverage - confidence_level
+  
+  lower_noncoverage <- mean(z < -critical_value)
+  upper_noncoverage <- mean(z > critical_value)
+  
+  return(c(
+    coverage = coverage,
+    coverage_error = coverage_error,
+    lower_noncoverage = lower_noncoverage,
+    upper_noncoverage = upper_noncoverage
+  ))
+}
+
+is.function(calculate_coverage)
+
+calculate_coverage(c(-2, -1, 0, 1, 2))
+```
+
+## 3.3 DKW Confidence Bounds
+
+```{r}
+#' Calculate DKW confidence bounds for the Kolmogorov distance
+#'
+#' Constructs conservative confidence bounds for the true
+#' Kolmogorov distance using the Dvoretzky-Kiefer-Wolfowitz
+#' inequality and the reverse triangle inequality.
+#'
+#' @param kd Estimated Kolmogorov distance.
+#' @param B Number of independent Monte Carlo replications.
+#' @param alpha Error probability for the confidence bounds.
+#'
+#' @return A named numeric vector containing the DKW error bound
+#'   and the lower and upper confidence bounds.
+dkw_bounds <- function(kd, B, alpha = 0.025) {
+  
+  stopifnot(
+    length(kd) == 1L,
+    is.finite(kd),
+    kd >= 0,
+    kd <= 1,
+    length(B) == 1L,
+    is.finite(B),
+    B > 0,
+    B == floor(B),
+    length(alpha) == 1L,
+    is.finite(alpha),
+    alpha > 0,
+    alpha < 1
+  )
+  
+  epsilon <- sqrt(log(2 / alpha) / (2 * B))
+  
+  lower <- max(0, kd - epsilon)
+  upper <- min(1, kd + epsilon)
+  
+  return(c(
+    dkw_epsilon = epsilon,
+    dkw_lower = lower,
+    dkw_upper = upper
+  ))
+}
+
+is.function(dkw_bounds)
+
+dkw_bounds(0.045, B_main, alpha_stage)
+
+dkw_bounds(0.041, B_refined, alpha_stage)
+
+dkw_bounds(0.005, B_main, alpha_stage)
+```
+
+## 3.4 Accuracy Classification
+
+```{r}
+#' Classify normal approximation accuracy
+#'
+#' Classifies the accuracy of the normal approximation using
+#' DKW confidence bounds and prespecified accuracy thresholds.
+#'
+#' @param lower Lower DKW confidence bound.
+#' @param upper Upper DKW confidence bound.
+#' @param thresholds A numeric vector of accuracy thresholds.
+#'
+#' @return A character vector containing Pass, Fail, or Uncertain
+#'   for each accuracy threshold.
+classify_accuracy <- function(lower, upper, thresholds) {
+  
+  stopifnot(
+    length(lower) == 1L,
+    length(upper) == 1L,
+    is.finite(lower),
+    is.finite(upper),
+    lower >= 0,
+    upper <= 1,
+    lower <= upper,
+    is.numeric(thresholds),
+    !is.complex(thresholds),
+    is.null(dim(thresholds)),
+    length(thresholds) > 0,
+    all(is.finite(thresholds)),
+    all(thresholds > 0),
+    all(thresholds < 1)
+  )
+  
+  classification <- ifelse(
+    upper <= thresholds,
+    "Pass",
+    ifelse(
+      lower > thresholds,
+      "Fail",
+      "Uncertain"
+    )
+  )
+  
+  return(classification)
+}
+
+is.function(classify_accuracy)
+
+bounds_test1 <- dkw_bounds(0.045, B_main, alpha_stage)
+bounds_test2 <- dkw_bounds(0.041, B_refined, alpha_stage)
+bounds_test3 <- dkw_bounds(0.005, B_main, alpha_stage)
+
+classify_accuracy(
+  bounds_test1[["dkw_lower"]],
+  bounds_test1[["dkw_upper"]],
+  accuracy_thresholds
+)
+
+classify_accuracy(
+  bounds_test2[["dkw_lower"]],
+  bounds_test2[["dkw_upper"]],
+  accuracy_thresholds
+)
+
+classify_accuracy(
+  bounds_test3[["dkw_lower"]],
+  bounds_test3[["dkw_upper"]],
+  accuracy_thresholds
+)
+
+classify_accuracy(0.02, 0.05, accuracy_thresholds)
+```
+
+## 3.5 Integrated Scenario Evaluation
+
+```{r}
+#' Evaluate the normal approximation for a simulation scenario
+#'
+#' Combines the empirical Kolmogorov distance, confidence
+#' interval coverage, DKW confidence bounds, and accuracy
+#' classifications into a single scenario-level summary.
+#'
+#' @param scenario A one-row data frame containing scenario information.
+#' @param z A numeric vector of simulated standardized sample means.
+#' @param confidence_level Nominal confidence level of the interval.
+#' @param alpha Error probability for the DKW confidence bounds.
+#' @param thresholds A numeric vector of accuracy thresholds.
+#'
+#' @return A one-row tibble containing scenario information,
+#'   evaluation metrics, accuracy classifications, and an
+#'   indicator of whether any classification is uncertain.
+evaluate_scenario <- function(
+    scenario, z, confidence_level = 0.95,
+    alpha = 0.025, thresholds = c(0.05, 0.02)) {
+  
+  stopifnot(
+    is.data.frame(scenario),
+    nrow(scenario) == 1L
+  )
+  
+  B <- length(z)
+  
+  kd <- kolmogorov_distance(z)
+  
+  coverage_metrics <- calculate_coverage(
+    z, confidence_level
+  )
+  
+  bounds <- dkw_bounds(kd, B, alpha)
+  
+  classification <- classify_accuracy(
+    bounds[["dkw_lower"]],
+    bounds[["dkw_upper"]],
+    thresholds
+  )
+  
+  classification_names <- paste0("status_", thresholds)
+  
+  stopifnot(
+    anyDuplicated(classification_names) == 0
+  )
+  
+  metrics <- tibble::as_tibble_row(c(
+    list(B = B, kd = kd),
+    as.list(coverage_metrics),
+    as.list(bounds),
+    setNames(as.list(classification), classification_names),
+    list(any_uncertain = any(classification == "Uncertain"))
+  ))
+  
+  return(bind_cols(scenario, metrics))
+}
+
+is.function(evaluate_scenario)
+
+evaluation_test <- evaluate_scenario(
+  scenario = initial_grid[1, ],
+  z = c(-2, -1, 0, 1, 2),
+  confidence_level = confidence_level,
+  alpha = alpha_stage,
+  thresholds = accuracy_thresholds
+)
+
+dim(evaluation_test)
+
+print(
+  evaluation_test |>
+    select(scenario_id, B, kd, coverage, coverage_error,
+           lower_noncoverage, upper_noncoverage),
+  width = Inf
+)
+
+print(
+  evaluation_test |>
+    select(dkw_epsilon, dkw_lower, dkw_upper,
+           status_0.05, status_0.02, any_uncertain),
+  width = Inf
+)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
