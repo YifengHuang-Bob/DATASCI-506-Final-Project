@@ -683,17 +683,766 @@ print(
 
 
 
+# 4. Code Validation
 
+## 4.1 Evaluation Metric Validation
 
+```{r}
+stopifnot(
+  isTRUE(all.equal(
+    kolmogorov_distance(c(-1, 0, 1, 2)),
+    pnorm(1) - 0.5
+  )),
+  isTRUE(all.equal(
+    kolmogorov_distance(c(0, 0, 1, 2)),
+    0.5
+  )),
+  isTRUE(all.equal(
+    kolmogorov_distance(c(-2, -2, 0, 1)),
+    0.5 - pnorm(-2)
+  )),
+  identical(
+    kolmogorov_distance(c(-1, 0, 1, 2)),
+    kolmogorov_distance(c(2, 0, -1, 1))
+  )
+)
 
+cat("Kolmogorov distance validation passed.\n")
 
+coverage_boundary_test <- calculate_coverage(
+  c(-2, -z_critical, 0, z_critical, 2),
+  confidence_level
+)
 
+expected_coverage <- c(
+  coverage = 0.6,
+  coverage_error = -0.35,
+  lower_noncoverage = 0.2,
+  upper_noncoverage = 0.2
+)
 
+stopifnot(
+  isTRUE(all.equal(
+    coverage_boundary_test,
+    expected_coverage
+  )),
+  isTRUE(all.equal(
+    sum(coverage_boundary_test[
+      c("coverage", "lower_noncoverage", "upper_noncoverage")
+    ]),
+    1
+  ))
+)
 
+cat("CI coverage validation passed.\n")
 
+dkw_main_test <- dkw_bounds(0.045, B_main, alpha_stage)
+dkw_refined_test <- dkw_bounds(0.041, B_refined, alpha_stage)
 
+stopifnot(
+  abs(dkw_main_test[["dkw_epsilon"]] - 0.01480207) < 1e-8,
+  abs(dkw_refined_test[["dkw_epsilon"]] - 0.006619688) < 1e-8,
+  dkw_refined_test[["dkw_epsilon"]] <
+    dkw_main_test[["dkw_epsilon"]],
+  dkw_bounds(0.005, B_main, alpha_stage)[["dkw_lower"]] == 0,
+  dkw_bounds(0.995, B_main, alpha_stage)[["dkw_upper"]] == 1
+)
 
+cat("DKW confidence bounds validation passed.\n")
 
+stopifnot(
+  identical(
+    classify_accuracy(0.03, 0.06, accuracy_thresholds),
+    c("Uncertain", "Fail")
+  ),
+  identical(
+    classify_accuracy(0.03, 0.04, accuracy_thresholds),
+    c("Pass", "Fail")
+  ),
+  identical(
+    classify_accuracy(0, 0.015, accuracy_thresholds),
+    c("Pass", "Pass")
+  ),
+  identical(
+    classify_accuracy(0.02, 0.05, accuracy_thresholds),
+    c("Pass", "Uncertain")
+  ),
+  identical(
+    classify_accuracy(0.06, 0.08, accuracy_thresholds),
+    c("Fail", "Fail")
+  )
+)
+
+cat("Accuracy classification validation passed.\n")
+
+cat("All evaluation metric validation checks passed.\n")
+```
+
+## 4.2 Simulation Function Validation
+
+```{r}
+n_validation <- 30L
+B_validation <- 5000L
+
+validation_grid <- initial_grid |>
+  filter(n == n_validation)
+
+validation_draws <- setNames(
+  vector("list", nrow(validation_grid)),
+  validation_grid$scenario_id
+)
+
+validation_results <- vector(
+  "list", nrow(validation_grid)
+)
+
+current_validation_seed <- validation_seed
+
+for (i in seq_len(nrow(validation_grid))) {
+  
+  scenario <- validation_grid[i, ]
+  id <- scenario$scenario_id
+  
+  z <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_validation,
+    seed = current_validation_seed
+  )
+  
+  stopifnot(
+    is.numeric(z),
+    is.null(dim(z)),
+    length(z) == B_validation,
+    all(is.finite(z))
+  )
+  
+  validation_draws[[id]] <- z
+  
+  validation_results[[i]] <- tibble::tibble(
+    distribution_id = scenario$distribution_id,
+    family = scenario$family,
+    setting = scenario$setting,
+    n = scenario$n,
+    B = length(z),
+    empirical_mean = mean(z),
+    empirical_variance = var(z),
+    empirical_sd = sd(z),
+    mean_mc_se = 1 / sqrt(B_validation),
+    standardized_mean_error = mean(z) * sqrt(B_validation)
+  )
+  
+  current_validation_seed <-
+    parallel::nextRNGSubStream(current_validation_seed)
+}
+
+validation_next_seed <- current_validation_seed
+
+validation_summary <- bind_rows(validation_results)
+
+stopifnot(
+  nrow(validation_summary) == 19,
+  n_distinct(validation_summary$distribution_id) == 19,
+  all(validation_summary$B == B_validation),
+  all(validation_summary$empirical_variance > 0),
+  all(is.finite(validation_summary$empirical_mean)),
+  all(is.finite(validation_summary$empirical_variance))
+)
+
+print(validation_summary, n = Inf, width = Inf)
+
+validation_summary |>
+  filter(abs(standardized_mean_error) > 4) |>
+  select(distribution_id, family, setting,
+         empirical_mean, standardized_mean_error)
+
+cat("All simulation function structural checks passed.\n")
+```
+
+## 4.3 Exact Distribution Validation
+
+```{r}
+exact_validation_grid <- validation_grid |>
+  filter(
+    family %in% c(
+      "Normal", "Gamma", "Bernoulli",
+      "Poisson", "Normal Mixture"
+    )
+  )
+
+validation_alpha <- 0.001
+
+validation_dkw_limit <- sqrt(
+  log(2 / validation_alpha) / (2 * B_validation)
+)
+
+exact_validation_results <- vector(
+  "list", nrow(exact_validation_grid)
+)
+
+for (i in seq_len(nrow(exact_validation_grid))) {
+  
+  scenario <- exact_validation_grid[i, ]
+  id <- scenario$scenario_id
+  
+  z <- validation_draws[[id]]
+  B <- length(z)
+  
+  family <- scenario$family
+  parameter <- scenario$parameter
+  n <- scenario$n
+  mu <- scenario$mu
+  sigma <- scenario$sigma
+  
+  if (family %in% c("Bernoulli", "Poisson")) {
+    
+    reconstructed_sum <- z * sqrt(n) * sigma + n * mu
+    s <- round(reconstructed_sum)
+    
+    stopifnot(
+      all(abs(reconstructed_sum - s) < 1e-8),
+      all(s >= 0)
+    )
+    
+    test_points <- sort(unique(c(s, s - 1)))
+    
+    empirical_cdf <- ecdf(s)(test_points)
+    
+    theoretical_cdf <- if (family == "Bernoulli") {
+      stopifnot(all(s <= n))
+      pbinom(test_points, size = n, prob = parameter)
+    } else {
+      ppois(test_points, lambda = n * parameter)
+    }
+    
+    validation_kd <- max(
+      abs(empirical_cdf - theoretical_cdf)
+    )
+    
+  } else {
+    
+    z_sorted <- sort(z)
+    index <- seq_len(B)
+    
+    theoretical_cdf <- switch(
+      family,
+      "Normal" = pnorm(z_sorted),
+      "Gamma" = pgamma(
+        z_sorted * sqrt(n) * sigma + n * mu,
+        shape = n * parameter,
+        rate = 1
+      ),
+      "Normal Mixture" = {
+        mixture_cdf <- numeric(B)
+        
+        for (k in 0:n) {
+          mixture_cdf <- mixture_cdf +
+            dbinom(k, size = n, prob = 0.5) *
+            pnorm(
+              z_sorted * sqrt(n) * sigma,
+              mean = parameter * (2 * k - n),
+              sd = sqrt(n)
+            )
+        }
+        
+        mixture_cdf
+      }
+    )
+    
+    validation_kd <- max(
+      index / B - theoretical_cdf,
+      theoretical_cdf - (index - 1) / B
+    )
+  }
+  
+  exact_validation_results[[i]] <- tibble::tibble(
+    distribution_id = scenario$distribution_id,
+    family = family,
+    setting = scenario$setting,
+    n = n,
+    B = B,
+    validation_kd = validation_kd,
+    dkw_limit = validation_dkw_limit,
+    within_dkw_bound = validation_kd <= validation_dkw_limit
+  )
+}
+
+exact_validation_summary <- bind_rows(
+  exact_validation_results
+)
+
+stopifnot(
+  nrow(exact_validation_summary) == 13,
+  all(is.finite(exact_validation_summary$validation_kd)),
+  all(exact_validation_summary$validation_kd >= 0),
+  all(exact_validation_summary$validation_kd <= 1)
+)
+
+print(exact_validation_summary, n = Inf, width = Inf)
+
+exact_validation_summary |>
+  count(within_dkw_bound)
+
+if (all(exact_validation_summary$within_dkw_bound)) {
+  cat("All exact distribution validation checks passed.\n")
+} else {
+  cat("Some exact distribution results require further review.\n")
+}
+```
+
+## 4.4 RNG Reproducibility Validation
+
+```{r}
+replay_seeds <- setNames(
+  vector("list", nrow(validation_grid)),
+  validation_grid$scenario_id
+)
+
+replay_seed <- validation_seed
+
+for (id in validation_grid$scenario_id) {
+  replay_seeds[[id]] <- replay_seed
+  replay_seed <- parallel::nextRNGSubStream(replay_seed)
+}
+
+stopifnot(
+  identical(replay_seed, validation_next_seed)
+)
+
+rng_kind_before <- RNGkind()
+rng_state_before <- .Random.seed
+
+rng_validation_results <- vector(
+  "list", nrow(validation_grid)
+)
+
+rng_next_seed <- validation_next_seed
+
+for (i in rev(seq_len(nrow(validation_grid)))) {
+  
+  scenario <- validation_grid[i, ]
+  id <- scenario$scenario_id
+  
+  z_replayed <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_validation,
+    seed = replay_seeds[[id]]
+  )
+  
+  state_restored_replay <- identical(
+    .Random.seed, rng_state_before
+  )
+  
+  z_different <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_validation,
+    seed = rng_next_seed
+  )
+  
+  state_restored_different <- identical(
+    .Random.seed, rng_state_before
+  )
+  
+  rng_validation_results[[i]] <- tibble::tibble(
+    distribution_id = scenario$distribution_id,
+    family = scenario$family,
+    setting = scenario$setting,
+    same_seed_reproduced = identical(
+      z_replayed, validation_draws[[id]]
+    ),
+    different_seed_changed = !identical(
+      z_replayed, z_different
+    ),
+    global_rng_unchanged = (
+      state_restored_replay &&
+      state_restored_different &&
+      identical(RNGkind(), rng_kind_before)
+    )
+  )
+  
+  rng_next_seed <- parallel::nextRNGSubStream(rng_next_seed)
+}
+
+rng_validation_summary <- bind_rows(
+  rng_validation_results
+)
+
+stopifnot(
+  nrow(rng_validation_summary) == 19,
+  all(rng_validation_summary$same_seed_reproduced),
+  all(rng_validation_summary$different_seed_changed),
+  all(rng_validation_summary$global_rng_unchanged)
+)
+
+print(rng_validation_summary, n = Inf, width = Inf)
+
+invalid_scenario <- validation_grid[1, ]
+invalid_scenario$family <- "Unsupported"
+
+rng_error_test <- try(
+  simulate_standardized_means(
+    scenario = invalid_scenario,
+    B = B_validation,
+    seed = rng_next_seed
+  ),
+  silent = TRUE
+)
+
+stopifnot(
+  inherits(rng_error_test, "try-error"),
+  identical(.Random.seed, rng_state_before),
+  identical(RNGkind(), rng_kind_before)
+)
+
+batch_validation_seed <-
+  parallel::nextRNGSubStream(rng_next_seed)
+
+cat("Same-seed reproducibility validation passed.\n")
+cat("Different-substream validation passed.\n")
+cat("Execution-order independence validation passed.\n")
+cat("Global RNG state restoration validation passed.\n")
+cat("RNG error-handling validation passed.\n")
+cat("All RNG reproducibility validation checks passed.\n")
+```
+
+## 4.5 Batch Processing Validation
+
+```{r}
+batch_validation_grid <- bind_rows(
+  validation_grid |>
+    filter(family %in% c("Student's t", "Log-normal")),
+  extension_grid |>
+    filter(
+      n == max(n_extension),
+      distribution_id %in% c("D05", "D13")
+    )
+)
+
+batch_validation_results <- vector(
+  "list", nrow(batch_validation_grid)
+)
+
+current_batch_seed <- batch_validation_seed
+batch_rng_before <- .Random.seed
+batch_tolerance <- 1e-12
+
+for (i in seq_len(nrow(batch_validation_grid))) {
+  
+  scenario <- batch_validation_grid[i, ]
+  n <- scenario$n
+  
+  B_batch <- if (n == n_validation) 257L else 103L
+  
+  batch_limit <- if (n == n_validation) {
+    n * 64
+  } else {
+    5e6
+  }
+  
+  batch_size <- min(
+    B_batch, floor(batch_limit / n)
+  )
+  
+  n_batches <- ceiling(B_batch / batch_size)
+  
+  final_batch_size <- B_batch -
+    (n_batches - 1) * batch_size
+  
+  z_single <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_batch,
+    seed = current_batch_seed,
+    max_batch_values = n * B_batch
+  )
+  
+  z_batched <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_batch,
+    seed = current_batch_seed,
+    max_batch_values = batch_limit
+  )
+  
+  max_difference <- max(abs(z_single - z_batched))
+  
+  if (n == n_validation) {
+    
+    z_one_at_a_time <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_batch,
+      seed = current_batch_seed,
+      max_batch_values = n
+    )
+    
+    max_difference <- max(
+      max_difference,
+      abs(z_single - z_one_at_a_time)
+    )
+  }
+  
+  stopifnot(
+    length(z_single) == B_batch,
+    length(z_batched) == B_batch,
+    all(is.finite(z_single)),
+    all(is.finite(z_batched)),
+    n_batches > 1,
+    final_batch_size < batch_size,
+    identical(.Random.seed, batch_rng_before)
+  )
+  
+  batch_validation_results[[i]] <- tibble::tibble(
+    distribution_id = scenario$distribution_id,
+    family = scenario$family,
+    setting = scenario$setting,
+    n = n,
+    B = B_batch,
+    batch_size = batch_size,
+    n_batches = n_batches,
+    final_batch_size = final_batch_size,
+    max_abs_difference = max_difference,
+    batch_check_passed = max_difference <= batch_tolerance
+  )
+  
+  current_batch_seed <-
+    parallel::nextRNGSubStream(current_batch_seed)
+}
+
+integrated_validation_seed <- current_batch_seed
+
+batch_validation_summary <- bind_rows(
+  batch_validation_results
+)
+
+stopifnot(
+  nrow(batch_validation_summary) == 8,
+  all(batch_validation_summary$batch_check_passed),
+  identical(.Random.seed, batch_rng_before)
+)
+
+print(batch_validation_summary, n = Inf, width = Inf)
+
+cat("Small-scale batch processing validation passed.\n")
+cat("Large-sample batch processing validation passed.\n")
+cat("Incomplete final batch validation passed.\n")
+cat("Single-replication batch validation passed.\n")
+cat("All batch processing validation checks passed.\n")
+```
+
+## 4.6 Integrated Workflow Validation
+
+```{r}
+B_integration_main <- 1000L
+B_integration_refined <- 5000L
+
+B_integration_additional <-
+  B_integration_refined - B_integration_main
+
+integration_initial_draws <- setNames(
+  vector("list", nrow(validation_grid)),
+  validation_grid$scenario_id
+)
+
+integration_final_draws <- integration_initial_draws
+
+integration_initial_results <- vector(
+  "list", nrow(validation_grid)
+)
+
+integration_final_results <- vector(
+  "list", nrow(validation_grid)
+)
+
+current_integration_seed <- integrated_validation_seed
+integration_rng_before <- .Random.seed
+
+for (i in seq_len(nrow(validation_grid))) {
+  
+  scenario <- validation_grid[i, ]
+  id <- scenario$scenario_id
+  
+  initial_seed <- current_integration_seed
+  
+  additional_seed <-
+    parallel::nextRNGSubStream(initial_seed)
+  
+  current_integration_seed <-
+    parallel::nextRNGSubStream(additional_seed)
+  
+  z_initial <- simulate_standardized_means(
+    scenario = scenario,
+    B = B_integration_main,
+    seed = initial_seed
+  )
+  
+  initial_result <- evaluate_scenario(
+    scenario = scenario,
+    z = z_initial,
+    confidence_level = confidence_level,
+    alpha = alpha_stage,
+    thresholds = accuracy_thresholds
+  )
+  
+  integration_initial_draws[[id]] <- z_initial
+  integration_initial_results[[i]] <- initial_result
+  
+  if (initial_result$any_uncertain) {
+    
+    z_additional <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_integration_additional,
+      seed = additional_seed
+    )
+    
+    z_final <- c(z_initial, z_additional)
+    
+    final_result <- evaluate_scenario(
+      scenario = scenario,
+      z = z_final,
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+    
+    was_refined <- TRUE
+    
+  } else {
+    
+    z_final <- z_initial
+    final_result <- initial_result
+    was_refined <- FALSE
+  }
+  
+  stopifnot(
+    identical(
+      z_final[seq_len(B_integration_main)],
+      z_initial
+    ),
+    length(z_final) == if (was_refined) {
+      B_integration_refined
+    } else {
+      B_integration_main
+    },
+    final_result$B == length(z_final),
+    identical(
+      was_refined,
+      initial_result$any_uncertain
+    ),
+    isTRUE(all.equal(
+      final_result$kd,
+      kolmogorov_distance(z_final)
+    )),
+    isTRUE(all.equal(
+      final_result$coverage +
+        final_result$lower_noncoverage +
+        final_result$upper_noncoverage,
+      1
+    )),
+    final_result$dkw_lower <= final_result$kd,
+    final_result$kd <= final_result$dkw_upper,
+    identical(.Random.seed, integration_rng_before)
+  )
+  
+  if (!was_refined) {
+    stopifnot(
+      identical(z_final, z_initial),
+      identical(final_result, initial_result)
+    )
+  }
+  
+  integration_final_draws[[id]] <- z_final
+  
+  integration_final_results[[i]] <- final_result |>
+    mutate(was_refined = was_refined)
+}
+
+integration_initial_summary <- bind_rows(
+  integration_initial_results
+)
+
+integration_final_summary <- bind_rows(
+  integration_final_results
+)
+
+stopifnot(
+  nrow(integration_initial_summary) == 19,
+  nrow(integration_final_summary) == 19,
+  n_distinct(integration_final_summary$scenario_id) == 19,
+  all(integration_initial_summary$B == B_integration_main),
+  all(
+    integration_final_summary$was_refined ==
+      integration_initial_summary$any_uncertain
+  ),
+  all(
+    integration_final_summary$B ==
+      ifelse(
+        integration_final_summary$was_refined,
+        B_integration_refined,
+        B_integration_main
+      )
+  ),
+  identical(.Random.seed, integration_rng_before)
+)
+
+integration_comparison <- integration_initial_summary |>
+  select(
+    scenario_id, family, setting,
+    B_initial = B,
+    kd_initial = kd,
+    uncertain_initial = any_uncertain
+  ) |>
+  left_join(
+    integration_final_summary |>
+      select(
+        scenario_id,
+        B_final = B,
+        kd_final = kd,
+        status_0.05,
+        status_0.02,
+        uncertain_final = any_uncertain,
+        was_refined
+      ),
+    by = "scenario_id"
+  )
+
+print(integration_comparison, n = Inf, width = Inf)
+
+integration_comparison |>
+  count(was_refined, name = "n_scenarios")
+
+integration_checkpoint <- list(
+  initial_draws = integration_initial_draws,
+  final_draws = integration_final_draws,
+  initial_summary = integration_initial_summary,
+  final_summary = integration_final_summary
+)
+
+integration_checkpoint_file <- tempfile(
+  fileext = ".rds"
+)
+
+saveRDS(
+  integration_checkpoint,
+  integration_checkpoint_file
+)
+
+integration_checkpoint_reloaded <- readRDS(
+  integration_checkpoint_file
+)
+
+stopifnot(
+  identical(
+    integration_checkpoint,
+    integration_checkpoint_reloaded
+  )
+)
+
+unlink(integration_checkpoint_file)
+
+cat("Integrated simulation and evaluation validation passed.\n")
+cat("Targeted refinement decision validation passed.\n")
+cat("Initial replication preservation validation passed.\n")
+cat("Final evaluation consistency validation passed.\n")
+cat("Checkpoint saving and loading validation passed.\n")
+cat("All integrated workflow validation checks passed.\n")
+```
 
 
 
