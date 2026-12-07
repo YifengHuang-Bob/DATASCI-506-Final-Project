@@ -1446,6 +1446,369 @@ cat("All integrated workflow validation checks passed.\n")
 
 
 
+# 5. Main Simulation
+
+## 5.1 Initial Monte Carlo Simulation
+
+```{r}
+main_draws <- setNames(
+  vector("list", nrow(initial_grid)),
+  initial_grid$scenario_id
+)
+
+main_results <- vector(
+  "list", nrow(initial_grid)
+)
+
+main_rng_before <- .Random.seed
+
+main_runtime <- system.time({
+
+  for (i in seq_len(nrow(initial_grid))) {
+
+    scenario <- initial_grid[i, ]
+    id <- scenario$scenario_id
+
+    z <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_main,
+      seed = main_seeds[[id]]
+    )
+
+    main_draws[[id]] <- z
+
+    main_results[[i]] <- evaluate_scenario(
+      scenario = scenario,
+      z = z,
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+
+    if (i %% 10L == 0L || i == nrow(initial_grid)) {
+      cat(sprintf(
+        "Completed %d/%d scenarios (%.1f%%).\n",
+        i,
+        nrow(initial_grid),
+        100 * i / nrow(initial_grid)
+      ))
+    }
+  }
+
+  main_summary <- bind_rows(main_results)
+})
+
+stopifnot(
+  length(main_draws) == 190,
+  identical(names(main_draws), initial_grid$scenario_id),
+  all(lengths(main_draws) == B_main),
+  nrow(main_summary) == 190,
+  n_distinct(main_summary$scenario_id) == 190,
+  identical(main_summary$scenario_id, initial_grid$scenario_id),
+  all(main_summary$B == B_main),
+  identical(.Random.seed, main_rng_before)
+)
+
+main_runtime
+
+dim(main_summary)
+
+c(
+  total_scenarios = nrow(main_summary),
+  total_replications = sum(main_summary$B),
+  uncertain_scenarios = sum(main_summary$any_uncertain)
+)
+
+main_summary |>
+  count(family, name = "n_scenarios")
+
+cat("All initial Monte Carlo simulations completed successfully.\n")
+```
+
+## 5.2 Main Simulation Results Validation
+
+```{r}
+metric_columns <- c(
+  "kd",
+  "coverage",
+  "coverage_error",
+  "lower_noncoverage",
+  "upper_noncoverage",
+  "dkw_epsilon",
+  "dkw_lower",
+  "dkw_upper"
+)
+
+status_columns <- paste0("status_", accuracy_thresholds)
+
+stopifnot(
+  ncol(main_summary) == 22,
+  all(metric_columns %in% names(main_summary)),
+  all(status_columns %in% names(main_summary)),
+  all(is.finite(unlist(main_draws, use.names = FALSE))),
+  all(is.finite(
+    as.matrix(main_summary |> select(all_of(metric_columns)))
+  ))
+)
+
+stopifnot(
+  all(main_summary$kd >= 0),
+  all(main_summary$kd <= 1),
+  all(main_summary$coverage >= 0),
+  all(main_summary$coverage <= 1),
+  all(main_summary$lower_noncoverage >= 0),
+  all(main_summary$lower_noncoverage <= 1),
+  all(main_summary$upper_noncoverage >= 0),
+  all(main_summary$upper_noncoverage <= 1),
+  all(abs(
+    main_summary$coverage +
+      main_summary$lower_noncoverage +
+      main_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  all(abs(
+    main_summary$coverage_error -
+      (main_summary$coverage - confidence_level)
+  ) < 1e-12)
+)
+
+cat("Evaluation metric consistency checks passed.\n")
+
+expected_epsilon <- sqrt(
+  log(2 / alpha_stage) / (2 * B_main)
+)
+
+stopifnot(
+  all(abs(
+    main_summary$dkw_epsilon - expected_epsilon
+  ) < 1e-12),
+  all(main_summary$dkw_lower >= 0),
+  all(main_summary$dkw_upper <= 1),
+  all(main_summary$dkw_lower <= main_summary$kd),
+  all(main_summary$kd <= main_summary$dkw_upper),
+  all(abs(
+    main_summary$dkw_lower -
+      pmax(0, main_summary$kd - expected_epsilon)
+  ) < 1e-12),
+  all(abs(
+    main_summary$dkw_upper -
+      pmin(1, main_summary$kd + expected_epsilon)
+  ) < 1e-12)
+)
+
+cat("DKW confidence bound consistency checks passed.\n")
+
+for (threshold in accuracy_thresholds) {
+
+  status_column <- paste0("status_", threshold)
+
+  expected_status <- ifelse(
+    main_summary$dkw_upper <= threshold,
+    "Pass",
+    ifelse(
+      main_summary$dkw_lower > threshold,
+      "Fail",
+      "Uncertain"
+    )
+  )
+
+  stopifnot(
+    identical(
+      main_summary[[status_column]],
+      expected_status
+    )
+  )
+}
+
+stopifnot(
+  all(
+    main_summary$any_uncertain ==
+      (rowSums(
+        main_summary[status_columns] == "Uncertain"
+      ) > 0)
+  )
+)
+
+cat("Accuracy classification consistency checks passed.\n")
+
+recalculated_kd <- vapply(
+  main_draws,
+  kolmogorov_distance,
+  numeric(1)
+)
+
+stopifnot(
+  identical(names(recalculated_kd), main_summary$scenario_id),
+  all(abs(
+    unname(recalculated_kd) - main_summary$kd
+  ) < 1e-12)
+)
+
+cat("Stored simulation draw consistency checks passed.\n")
+
+main_family_summary <- main_summary |>
+  group_by(family) |>
+  summarise(
+    n_scenarios = n(),
+    min_kd = min(kd),
+    max_kd = max(kd),
+    min_coverage = min(coverage),
+    max_coverage = max(coverage),
+    uncertain_scenarios = sum(any_uncertain),
+    .groups = "drop"
+  )
+
+print(main_family_summary, n = Inf, width = Inf)
+
+main_status_summary <- main_summary |>
+  select(all_of(status_columns)) |>
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  count(threshold, status, name = "n_scenarios")
+
+print(main_status_summary, n = Inf, width = Inf)
+
+normal_baseline_summary <- main_summary |>
+  filter(family == "Normal") |>
+  select(
+    n, B, kd, coverage,
+    dkw_lower, dkw_upper,
+    status_0.05, status_0.02
+  )
+
+print(normal_baseline_summary, n = Inf, width = Inf)
+
+cat("All main simulation results validation checks passed.\n")
+```
+
+## 5.3 Saving Main Simulation Results
+
+```{r}
+dir.create(
+  "results/raw",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+dir.create(
+  "results/summary",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+main_checkpoint <- list(
+  configuration = list(
+    master_seed = master_seed,
+    rng_kind = RNGkind(),
+    n_initial = n_initial,
+    n_extension = n_extension,
+    B_main = B_main,
+    B_refined = B_refined,
+    B_additional = B_additional,
+    confidence_level = confidence_level,
+    accuracy_thresholds = accuracy_thresholds,
+    alpha_stage = alpha_stage
+  ),
+  scenario_grid = scenario_grid,
+  initial_grid = initial_grid,
+  main_seeds = main_seeds,
+  refinement_seeds = refinement_seeds,
+  draws = main_draws,
+  summary = main_summary,
+  family_summary = main_family_summary,
+  status_summary = main_status_summary,
+  normal_baseline_summary = normal_baseline_summary,
+  runtime = main_runtime
+)
+
+main_checkpoint_file <- file.path(
+  "results", "raw", "main_simulation.rds"
+)
+
+main_summary_file <- file.path(
+  "results", "summary", "main_simulation_summary.csv"
+)
+
+saveRDS(
+  main_checkpoint,
+  main_checkpoint_file
+)
+
+write.csv(
+  main_summary,
+  main_summary_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(main_checkpoint_file),
+  file.exists(main_summary_file)
+)
+
+main_checkpoint_reloaded <- readRDS(
+  main_checkpoint_file
+)
+
+main_summary_reloaded <- read.csv(
+  main_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(main_checkpoint, main_checkpoint_reloaded),
+  nrow(main_summary_reloaded) == 190,
+  ncol(main_summary_reloaded) == 22,
+  identical(
+    main_summary_reloaded$scenario_id,
+    main_summary$scenario_id
+  ),
+  all(abs(
+    main_summary_reloaded$kd - main_summary$kd
+  ) < 1e-12),
+  all(main_summary_reloaded$B == B_main)
+)
+
+rm(main_checkpoint_reloaded)
+
+main_saved_files <- tibble::tibble(
+  file = c(
+    main_checkpoint_file,
+    main_summary_file
+  ),
+  size_mb = file.info(
+    c(main_checkpoint_file, main_summary_file)
+  )$size / 1024^2
+)
+
+print(main_saved_files, width = Inf)
+
+cat("Main simulation checkpoint successfully saved.\n")
+cat("Main simulation summary successfully saved.\n")
+cat("Checkpoint reloading validation passed.\n")
+cat("CSV reloading validation passed.\n")
+cat("All main simulation results successfully saved and validated.\n")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
