@@ -255,8 +255,127 @@ validation_seed
 
 
 
+# 2. Simulation Functions
 
+## 2.1 Simulating Standardized Sample Means
 
+```{r}
+#' Simulate standardized sample means for a given scenario
+#'
+#' Uses exact distributional properties when available and
+#' batched simulation of individual observations otherwise.
+#'
+#' @param scenario A one-row data frame containing scenario information.
+#' @param B Number of independent Monte Carlo replications.
+#' @param seed An integer vector specifying an L'Ecuyer-CMRG RNG state.
+#' @param max_batch_values Maximum number of observations generated per batch
+#'   for Student's t and log-normal distributions.
+#'
+#' @return A numeric vector of B standardized sample means.
+simulate_standardized_means <- function(
+    scenario, B, seed, max_batch_values = 5e6) {
+  
+  stopifnot(
+    is.data.frame(scenario),
+    nrow(scenario) == 1L,
+    length(B) == 1L,
+    is.finite(B),
+    B > 0,
+    B == floor(B),
+    is.integer(seed),
+    length(seed) == 7L
+  )
+  
+  family <- scenario$family
+  parameter <- scenario$parameter
+  n <- scenario$n
+  mu <- scenario$mu
+  sigma <- scenario$sigma
+  
+  stopifnot(
+    is.finite(n),
+    n > 0,
+    n == floor(n),
+    is.finite(mu),
+    is.finite(sigma),
+    sigma > 0,
+    length(max_batch_values) == 1L,
+    is.finite(max_batch_values),
+    max_batch_values >= n
+  )
+  
+  old_seed <- if (exists(
+    ".Random.seed", envir = .GlobalEnv, inherits = FALSE
+  )) {
+    get(".Random.seed", envir = .GlobalEnv)
+  } else {
+    NULL
+  }
+  
+  on.exit({
+    if (is.null(old_seed)) {
+      rm(".Random.seed", envir = .GlobalEnv)
+    } else {
+      assign(".Random.seed", old_seed, envir = .GlobalEnv)
+    }
+  }, add = TRUE)
+  
+  assign(".Random.seed", seed, envir = .GlobalEnv)
+  
+  if (family %in% c("Student's t", "Log-normal")) {
+    batch_size <- min(B, floor(max_batch_values / n))
+    z <- numeric(B)
+    
+    for (first in seq.int(1, B, by = batch_size)) {
+      last <- min(first + batch_size - 1, B)
+      m <- last - first + 1
+      
+      x <- if (family == "Student's t") {
+        rt(n * m, df = parameter)
+      } else {
+        rlnorm(n * m, meanlog = 0, sdlog = parameter)
+      }
+      
+      x <- matrix(x, nrow = n, ncol = m)
+      
+      z[first:last] <- sqrt(n) * (colMeans(x) - mu) / sigma
+    }
+    
+  } else {
+    z <- switch(
+      family,
+      "Normal" = rnorm(B),
+      "Gamma" = {
+        s <- rgamma(B, shape = n * parameter, rate = 1)
+        (s - n * mu) / (sqrt(n) * sigma)
+      },
+      "Bernoulli" = {
+        s <- rbinom(B, size = n, prob = parameter)
+        (s - n * mu) / (sqrt(n) * sigma)
+      },
+      "Poisson" = {
+        s <- rpois(B, lambda = n * parameter)
+        (s - n * mu) / (sqrt(n) * sigma)
+      },
+      "Normal Mixture" = {
+        k <- rbinom(B, size = n, prob = 0.5)
+        e <- rnorm(B, mean = 0, sd = sqrt(n))
+        (parameter * (2 * k - n) + e) / (sqrt(n) * sigma)
+      },
+      stop("Unsupported distribution family: ", family)
+    )
+  }
+  
+  stopifnot(
+    length(z) == B,
+    all(is.finite(z))
+  )
+  
+  return(z)
+}
+
+is.function(simulate_standardized_means)
+```
 
 
 
