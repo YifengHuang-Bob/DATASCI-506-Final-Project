@@ -5232,10 +5232,2913 @@ cat("All sample size guidelines successfully saved and validated.\n")
 
 
 
+# 10. Visualization
 
+## 10.1 Visualization Data Preparation
 
+```{r}
+plot_family_levels <- unique(
+  distribution_grid$family
+)
 
+plot_setting_levels <- distribution_grid$setting
 
+plot_status_levels <- c(
+  "Pass", "Uncertain", "Fail"
+)
+
+plot_threshold_levels <- paste0(
+  "Threshold = ", accuracy_thresholds
+)
+
+plot_guideline_levels <- c(
+  "Empirical minimum",
+  "DKW-supported minimum",
+  "Stable DKW-supported minimum"
+)
+
+plot_distribution_key <- distribution_grid |>
+  select(
+    distribution_id,
+    family,
+    setting
+  ) |>
+  group_by(family) |>
+  mutate(
+    parameter_index = row_number()
+  ) |>
+  ungroup()
+
+plot_parameter_colors <- c(
+  "#0072B2",
+  "#D55E00",
+  "#009E73"
+)
+
+plot_parameter_shapes <- c(
+  16, 17, 15
+)
+
+plot_setting_colors <- setNames(
+  plot_parameter_colors[
+    plot_distribution_key$parameter_index
+  ],
+  plot_distribution_key$setting
+)
+
+plot_setting_shapes <- setNames(
+  plot_parameter_shapes[
+    plot_distribution_key$parameter_index
+  ],
+  plot_distribution_key$setting
+)
+
+plot_status_colors <- c(
+  "Pass" = "#009E73",
+  "Uncertain" = "#E69F00",
+  "Fail" = "#D55E00"
+)
+
+plot_guideline_colors <- setNames(
+  c("#999999", "#0072B2", "#009E73"),
+  plot_guideline_levels
+)
+
+plot_tail_colors <- c(
+  "Lower tail" = "#0072B2",
+  "Upper tail" = "#D55E00"
+)
+
+plot_n_breaks <- c(
+  5, 20, 100, 500, 2000, 10000, 50000
+)
+
+plot_nominal_tail_probability <-
+  (1 - confidence_level) / 2
+
+plot_theme <- theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(
+      face = "bold"
+    ),
+    plot.subtitle = element_text(
+      size = 10,
+      colour = "grey35"
+    ),
+    plot.caption = element_text(
+      size = 9,
+      colour = "grey35",
+      hjust = 0
+    ),
+    strip.background = element_rect(
+      fill = "grey95",
+      colour = "grey60"
+    ),
+    strip.text = element_text(
+      face = "bold"
+    ),
+    panel.grid.major = element_line(
+      colour = "grey90",
+      linewidth = 0.3
+    ),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    legend.title = element_text(
+      face = "bold"
+    ),
+    axis.title = element_text(
+      face = "bold"
+    )
+  )
+
+plot_simulation_data <- final_summary |>
+  mutate(
+    family = factor(
+      family,
+      levels = plot_family_levels
+    ),
+    setting = factor(
+      setting,
+      levels = plot_setting_levels
+    )
+  ) |>
+  arrange(
+    distribution_id,
+    n
+  )
+
+plot_status_data <- plot_simulation_data |>
+  tidyr::pivot_longer(
+    cols = all_of(status_columns),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  mutate(
+    threshold = as.numeric(threshold),
+    threshold_label = factor(
+      threshold,
+      levels = accuracy_thresholds,
+      labels = plot_threshold_levels
+    ),
+    status = factor(
+      status,
+      levels = plot_status_levels
+    )
+  )
+
+plot_guideline_data <- sample_size_guidelines |>
+  mutate(
+    family = factor(
+      family,
+      levels = plot_family_levels
+    ),
+    setting = factor(
+      setting,
+      levels = plot_setting_levels
+    ),
+    threshold_label = factor(
+      threshold,
+      levels = accuracy_thresholds,
+      labels = plot_threshold_levels
+    ),
+    distribution_label = factor(
+      paste(family, setting, sep = ": "),
+      levels = paste(
+        distribution_grid$family,
+        distribution_grid$setting,
+        sep = ": "
+      )
+    )
+  ) |>
+  tidyr::pivot_longer(
+    cols = c(
+      empirical_min_n,
+      dkw_min_n,
+      stable_min_n
+    ),
+    names_to = "guideline_type",
+    values_to = "minimum_n"
+  ) |>
+  mutate(
+    guideline_type = factor(
+      guideline_type,
+      levels = c(
+        "empirical_min_n",
+        "dkw_min_n",
+        "stable_min_n"
+      ),
+      labels = plot_guideline_levels
+    )
+  )
+
+plot_tail_data <- plot_simulation_data |>
+  tidyr::pivot_longer(
+    cols = c(
+      lower_noncoverage,
+      upper_noncoverage
+    ),
+    names_to = "tail",
+    values_to = "noncoverage_probability"
+  ) |>
+  mutate(
+    tail = factor(
+      tail,
+      levels = c(
+        "lower_noncoverage",
+        "upper_noncoverage"
+      ),
+      labels = c(
+        "Lower tail",
+        "Upper tail"
+      )
+    )
+  )
+
+plot_refinement_data <- final_refinement_comparison |>
+  mutate(
+    family = factor(
+      family,
+      levels = plot_family_levels
+    ),
+    setting = factor(
+      setting,
+      levels = plot_setting_levels
+    )
+  ) |>
+  arrange(
+    distribution_id,
+    n
+  )
+
+plot_refinement_status_data <- plot_refinement_data |>
+  tidyr::pivot_longer(
+    cols = matches(
+      "^(initial|final)_status_"
+    ),
+    names_to = c(
+      "simulation_phase",
+      "threshold"
+    ),
+    names_pattern = "^(initial|final)_status_(.*)$",
+    values_to = "status"
+  ) |>
+  mutate(
+    simulation_phase = factor(
+      simulation_phase,
+      levels = c("initial", "final"),
+      labels = c(
+        "Initial simulation",
+        "Final simulation"
+      )
+    ),
+    threshold = as.numeric(threshold),
+    threshold_label = factor(
+      threshold,
+      levels = accuracy_thresholds,
+      labels = plot_threshold_levels
+    ),
+    status = factor(
+      status,
+      levels = plot_status_levels
+    )
+  )
+
+stopifnot(
+  length(plot_family_levels) ==
+    n_distinct(final_summary$family),
+  length(plot_setting_levels) ==
+    n_distinct(final_summary$distribution_id),
+  !anyDuplicated(plot_setting_levels),
+  all(
+    plot_distribution_key$parameter_index <=
+      length(plot_parameter_colors)
+  ),
+  all(
+    plot_distribution_key$parameter_index <=
+      length(plot_parameter_shapes)
+  ),
+  nrow(plot_simulation_data) ==
+    nrow(final_summary),
+  nrow(plot_status_data) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  nrow(plot_guideline_data) ==
+    nrow(sample_size_guidelines) * 3L,
+  nrow(plot_tail_data) ==
+    nrow(final_summary) * 2L,
+  nrow(plot_refinement_data) ==
+    nrow(final_refinement_comparison),
+  nrow(plot_refinement_status_data) ==
+    nrow(final_refinement_comparison) *
+      length(accuracy_thresholds) * 2L
+)
+
+cat("Visualization data dimension checks passed.\n")
+
+stopifnot(
+  !anyNA(plot_simulation_data$family),
+  !anyNA(plot_simulation_data$setting),
+  !anyNA(plot_status_data$threshold_label),
+  !anyNA(plot_status_data$status),
+  !anyNA(plot_guideline_data$family),
+  !anyNA(plot_guideline_data$setting),
+  !anyNA(plot_guideline_data$threshold_label),
+  !anyNA(plot_guideline_data$distribution_label),
+  !anyNA(plot_guideline_data$guideline_type),
+  !anyNA(plot_tail_data$tail),
+  !anyNA(plot_refinement_data$family),
+  !anyNA(plot_refinement_data$setting),
+  !anyNA(plot_refinement_status_data$simulation_phase),
+  !anyNA(plot_refinement_status_data$threshold_label),
+  !anyNA(plot_refinement_status_data$status)
+)
+
+cat("Visualization categorical variable checks passed.\n")
+
+plot_required_metric_columns <- c(
+  "kd",
+  "coverage",
+  "dkw_lower",
+  "dkw_upper",
+  "lower_noncoverage",
+  "upper_noncoverage"
+)
+
+stopifnot(
+  all(
+    plot_required_metric_columns %in%
+      names(final_summary)
+  ),
+  all(
+    plot_required_metric_columns %in%
+      names(plot_simulation_data)
+  ),
+  identical(
+    plot_simulation_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    plot_refinement_data$scenario_id,
+    final_refinement_comparison$scenario_id
+  ),
+  identical(
+    plot_simulation_data |>
+      select(all_of(plot_required_metric_columns)),
+    final_summary |>
+      select(all_of(plot_required_metric_columns))
+  ),
+  sum(plot_simulation_data$B) ==
+    cumulative_simulation_summary$total_replications,
+  all(plot_simulation_data$n > 0),
+  all(is.finite(plot_simulation_data$kd)),
+  all(plot_simulation_data$kd >= 0),
+  sum(!is.na(plot_guideline_data$minimum_n)) ==
+    guideline_construction_summary$available_guideline_entries,
+  sum(is.na(plot_guideline_data$minimum_n)) ==
+    guideline_construction_summary$unavailable_guideline_entries
+)
+
+cat("Visualization numerical consistency checks passed.\n")
+
+stopifnot(
+  all(
+    table(plot_status_data$scenario_id) ==
+      length(accuracy_thresholds)
+  ),
+  all(
+    table(plot_tail_data$scenario_id) == 2L
+  ),
+  all(
+    table(plot_refinement_status_data$scenario_id) ==
+      length(accuracy_thresholds) * 2L
+  ),
+  !anyDuplicated(
+    plot_guideline_data[
+      c(
+        "distribution_id",
+        "threshold",
+        "guideline_type"
+      )
+    ]
+  ),
+  dir.exists("figures")
+)
+
+cat("Visualization data completeness checks passed.\n")
+
+visualization_data_summary <- tibble::tibble(
+  dataset = c(
+    "plot_simulation_data",
+    "plot_status_data",
+    "plot_guideline_data",
+    "plot_tail_data",
+    "plot_refinement_data",
+    "plot_refinement_status_data"
+  ),
+  rows = c(
+    nrow(plot_simulation_data),
+    nrow(plot_status_data),
+    nrow(plot_guideline_data),
+    nrow(plot_tail_data),
+    nrow(plot_refinement_data),
+    nrow(plot_refinement_status_data)
+  ),
+  columns = c(
+    ncol(plot_simulation_data),
+    ncol(plot_status_data),
+    ncol(plot_guideline_data),
+    ncol(plot_tail_data),
+    ncol(plot_refinement_data),
+    ncol(plot_refinement_status_data)
+  )
+)
+
+print(
+  visualization_data_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  plot_distribution_key,
+  n = Inf,
+  width = Inf
+)
+
+plot_simulation_data |>
+  group_by(family) |>
+  summarise(
+    n_scenarios = n(),
+    minimum_n = min(n),
+    maximum_n = max(n),
+    minimum_kd = min(kd),
+    maximum_kd = max(kd),
+    minimum_coverage = min(coverage),
+    maximum_coverage = max(coverage),
+    .groups = "drop"
+  ) |>
+  print(n = Inf, width = Inf)
+
+plot_status_data |>
+  count(
+    threshold_label,
+    status,
+    name = "n_scenarios"
+  ) |>
+  print(n = Inf, width = Inf)
+
+plot_guideline_data |>
+  group_by(
+    threshold_label,
+    guideline_type
+  ) |>
+  summarise(
+    available = sum(!is.na(minimum_n)),
+    unavailable = sum(is.na(minimum_n)),
+    .groups = "drop"
+  ) |>
+  print(n = Inf, width = Inf)
+
+plot_refinement_status_data |>
+  count(
+    simulation_phase,
+    threshold_label,
+    status,
+    name = "n_scenarios"
+  ) |>
+  print(n = Inf, width = Inf)
+
+cat("All visualization datasets successfully prepared and validated.\n")
+```
+
+## 10.2 Kolmogorov Distance Visualization
+
+```{r}
+plot_kd_data <- plot_simulation_data |>
+  left_join(
+    plot_distribution_key |>
+      select(
+        distribution_id,
+        parameter_index
+      ),
+    by = "distribution_id"
+  ) |>
+  mutate(
+    parameter_curve = factor(
+      parameter_index,
+      levels = seq_along(plot_parameter_colors)
+    ),
+    distribution_label = factor(
+      paste(family, setting, sep = ": "),
+      levels = paste(
+        distribution_grid$family,
+        distribution_grid$setting,
+        sep = ": "
+      )
+    )
+  )
+
+plot_kd_family_labels <- plot_distribution_key |>
+  group_by(family) |>
+  summarise(
+    panel_label = paste0(
+      first(family),
+      "\n",
+      paste0(
+        parameter_index,
+        ": ",
+        setting,
+        collapse = " | "
+      )
+    ),
+    .groups = "drop"
+  )
+
+plot_kd_family_labeller <- setNames(
+  plot_kd_family_labels$panel_label,
+  plot_kd_family_labels$family
+)
+
+plot_kd_threshold_data <- tibble::tibble(
+  threshold = accuracy_thresholds,
+  threshold_label = factor(
+    as.character(accuracy_thresholds),
+    levels = as.character(accuracy_thresholds)
+  )
+)
+
+plot_kd_curve_colors <- setNames(
+  plot_parameter_colors,
+  levels(plot_kd_data$parameter_curve)
+)
+
+plot_kd_curve_shapes <- setNames(
+  plot_parameter_shapes,
+  levels(plot_kd_data$parameter_curve)
+)
+
+plot_kd_threshold_linetypes <- setNames(
+  c("dashed", "dotted"),
+  as.character(accuracy_thresholds)
+)
+
+plot_kd_n_breaks <- c(
+  5, 50, 500, 5000, 50000
+)
+
+plot_kd_n_labels <- c(
+  "5", "50", "500", "5k", "50k"
+)
+
+stopifnot(
+  nrow(plot_kd_data) ==
+    nrow(final_summary),
+  n_distinct(plot_kd_data$scenario_id) ==
+    nrow(final_summary),
+  n_distinct(plot_kd_data$distribution_label) ==
+    n_distinct(final_summary$distribution_id),
+  !anyNA(plot_kd_data$parameter_curve),
+  !anyNA(plot_kd_data$distribution_label),
+  all(is.finite(plot_kd_data$kd)),
+  all(plot_kd_data$kd > 0),
+  all(plot_kd_data$dkw_lower >= 0),
+  all(plot_kd_data$dkw_upper <= 1),
+  all(
+    plot_kd_data$dkw_lower <=
+      plot_kd_data$kd
+  ),
+  all(
+    plot_kd_data$kd <=
+      plot_kd_data$dkw_upper
+  ),
+  identical(
+    plot_kd_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    plot_kd_data$kd,
+    final_summary$kd
+  ),
+  all(
+    plot_family_levels %in%
+      names(plot_kd_family_labeller)
+  )
+)
+
+cat("Kolmogorov distance visualization data checks passed.\n")
+
+figure_kd_convergence <- ggplot(
+  plot_kd_data,
+  aes(
+    x = n,
+    y = kd,
+    colour = parameter_curve,
+    shape = parameter_curve,
+    group = distribution_id
+  )
+) +
+  geom_hline(
+    data = plot_kd_threshold_data,
+    aes(
+      yintercept = threshold,
+      linetype = threshold_label
+    ),
+    colour = "grey35",
+    linewidth = 0.55
+  ) +
+  geom_line(
+    linewidth = 0.65
+  ) +
+  geom_point(
+    size = 1.8
+  ) +
+  facet_wrap(
+    vars(family),
+    ncol = 3,
+    labeller = as_labeller(
+      plot_kd_family_labeller
+    )
+  ) +
+  scale_x_log10(
+    breaks = plot_kd_n_breaks,
+    labels = plot_kd_n_labels
+  ) +
+  scale_y_log10(
+    breaks = c(
+      0.003, 0.01, 0.02,
+      0.05, 0.10, 0.30
+    ),
+    labels = c(
+      "0.003", "0.01", "0.02",
+      "0.05", "0.10", "0.30"
+    )
+  ) +
+  scale_colour_manual(
+    name = "Parameter setting",
+    values = plot_kd_curve_colors
+  ) +
+  scale_shape_manual(
+    name = "Parameter setting",
+    values = plot_kd_curve_shapes
+  ) +
+  scale_linetype_manual(
+    name = "Accuracy threshold",
+    values = plot_kd_threshold_linetypes
+  ) +
+  guides(
+    colour = guide_legend(order = 1),
+    shape = guide_legend(order = 1),
+    linetype = guide_legend(order = 2)
+  ) +
+  labs(
+    title = "Convergence of the standardized sample mean",
+    subtitle = paste(
+      "Estimated Kolmogorov distance",
+      "across seven distribution families"
+    ),
+    x = "Sample size (log scale)",
+    y = "Kolmogorov distance (log scale)",
+    caption = paste(
+      "Points represent simulated scenarios.",
+      "Lines connect tested sample sizes.",
+      "\nThe numbered parameter settings",
+      "are identified in each panel."
+    )
+  ) +
+  plot_theme +
+  theme(
+    strip.text = element_text(
+      size = 9,
+      face = "bold",
+      lineheight = 1.15
+    ),
+    axis.text = element_text(
+      size = 9
+    ),
+    legend.box = "vertical",
+    panel.spacing = grid::unit(
+      0.9, "lines"
+    )
+  )
+
+print(figure_kd_convergence)
+
+figure_kd_uncertainty <- ggplot(
+  plot_kd_data,
+  aes(
+    x = n,
+    y = kd,
+    colour = parameter_curve,
+    shape = parameter_curve,
+    group = distribution_id
+  )
+) +
+  geom_hline(
+    data = plot_kd_threshold_data,
+    aes(
+      yintercept = threshold,
+      linetype = threshold_label
+    ),
+    colour = "grey35",
+    linewidth = 0.5
+  ) +
+  geom_line(
+    linewidth = 0.5,
+    alpha = 0.8
+  ) +
+  geom_linerange(
+    aes(
+      ymin = dkw_lower,
+      ymax = dkw_upper
+    ),
+    linewidth = 0.55,
+    alpha = 0.7
+  ) +
+  geom_point(
+    size = 1.7
+  ) +
+  facet_wrap(
+    vars(distribution_label),
+    ncol = 4,
+    scales = "free_y"
+  ) +
+  scale_x_log10(
+    breaks = plot_kd_n_breaks,
+    labels = plot_kd_n_labels
+  ) +
+  scale_colour_manual(
+    values = plot_kd_curve_colors
+  ) +
+  scale_shape_manual(
+    values = plot_kd_curve_shapes
+  ) +
+  scale_linetype_manual(
+    name = "Accuracy threshold",
+    values = plot_kd_threshold_linetypes
+  ) +
+  expand_limits(
+    y = 0
+  ) +
+  guides(
+    colour = "none",
+    shape = "none"
+  ) +
+  labs(
+    title = "Monte Carlo uncertainty in Kolmogorov distance",
+    subtitle = paste(
+      "Estimated distances and DKW-based bounds",
+      "for all 19 distribution settings"
+    ),
+    x = "Sample size (log scale)",
+    y = "Kolmogorov distance",
+    caption = paste(
+      "Vertical intervals represent DKW-based",
+      "Monte Carlo uncertainty bounds.",
+      "\nVertical axis ranges vary across panels."
+    )
+  ) +
+  plot_theme +
+  theme(
+    strip.text = element_text(
+      size = 9,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 8
+    ),
+    panel.spacing = grid::unit(
+      0.9, "lines"
+    )
+  )
+
+print(figure_kd_uncertainty)
+
+figure_kd_convergence_file <- file.path(
+  "figures",
+  "kolmogorov_distance_convergence.pdf"
+)
+
+figure_kd_uncertainty_file <- file.path(
+  "figures",
+  "kolmogorov_distance_uncertainty.pdf"
+)
+
+ggsave(
+  filename = figure_kd_convergence_file,
+  plot = figure_kd_convergence,
+  width = 11,
+  height = 8,
+  units = "in",
+  bg = "white"
+)
+
+ggsave(
+  filename = figure_kd_uncertainty_file,
+  plot = figure_kd_uncertainty,
+  width = 12,
+  height = 11,
+  units = "in",
+  bg = "white"
+)
+
+kd_figure_files <- c(
+  figure_kd_convergence_file,
+  figure_kd_uncertainty_file
+)
+
+stopifnot(
+  all(file.exists(kd_figure_files)),
+  all(file.info(kd_figure_files)$size > 0),
+  length(
+    unique(plot_kd_data$family)
+  ) == 7L,
+  length(
+    unique(plot_kd_data$distribution_label)
+  ) == 19L
+)
+
+kd_figure_summary <- tibble::tibble(
+  figure = c(
+    "Kolmogorov distance convergence",
+    "Kolmogorov distance uncertainty"
+  ),
+  panels = c(
+    n_distinct(plot_kd_data$family),
+    n_distinct(plot_kd_data$distribution_label)
+  ),
+  scenarios = rep(
+    nrow(plot_kd_data),
+    2L
+  ),
+  file = kd_figure_files,
+  size_mb = file.info(
+    kd_figure_files
+  )$size / 1024^2
+)
+
+print(
+  kd_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Kolmogorov distance convergence figure successfully created.\n")
+cat("Kolmogorov distance uncertainty figure successfully created.\n")
+cat("Kolmogorov distance figure file checks passed.\n")
+cat("All Kolmogorov distance visualizations successfully completed.\n")
+```
+
+## 10.3 Confidence Interval Coverage Visualization
+
+```{r}
+coverage_plot_data <- plot_simulation_data |>
+  left_join(
+    plot_distribution_key |>
+      select(distribution_id, parameter_index),
+    by = "distribution_id"
+  ) |>
+  mutate(
+    parameter_index = factor(
+      parameter_index,
+      levels = seq_along(plot_parameter_colors)
+    )
+  )
+
+coverage_panel_key <- plot_distribution_key |>
+  group_by(family) |>
+  summarise(
+    panel_label = paste0(
+      first(family),
+      "\n",
+      paste(
+        paste0(parameter_index, ": ", setting),
+        collapse = " | "
+      )
+    ),
+    .groups = "drop"
+  )
+
+coverage_panel_labels <- setNames(
+  coverage_panel_key$panel_label,
+  coverage_panel_key$family
+)
+
+stopifnot(
+  nrow(coverage_plot_data) ==
+    nrow(final_summary),
+  identical(
+    coverage_plot_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    coverage_plot_data$coverage,
+    final_summary$coverage
+  ),
+  identical(
+    coverage_plot_data$coverage_error,
+    final_summary$coverage_error
+  ),
+  !anyNA(coverage_plot_data$parameter_index),
+  all(is.finite(coverage_plot_data$coverage)),
+  all(coverage_plot_data$coverage >= 0),
+  all(coverage_plot_data$coverage <= 1),
+  all(coverage_plot_data$n > 0),
+  all(abs(
+    coverage_plot_data$coverage_error -
+      (coverage_plot_data$coverage - confidence_level)
+  ) < 1e-12),
+  setequal(
+    names(coverage_panel_labels),
+    plot_family_levels
+  ),
+  sum(coverage_plot_data$B) ==
+    cumulative_simulation_summary$total_replications
+)
+
+cat("Confidence interval coverage visualization data checks passed.\n")
+
+coverage_convergence_plot <- ggplot(
+  coverage_plot_data,
+  aes(
+    x = n,
+    y = coverage,
+    group = distribution_id,
+    colour = parameter_index,
+    shape = parameter_index
+  )
+) +
+  geom_hline(
+    yintercept = confidence_level,
+    linetype = "dashed",
+    colour = "grey35",
+    linewidth = 0.6
+  ) +
+  geom_line(
+    linewidth = 0.65
+  ) +
+  geom_point(
+    size = 1.8
+  ) +
+  facet_wrap(
+    vars(family),
+    ncol = 3,
+    labeller = labeller(
+      family = as_labeller(coverage_panel_labels)
+    )
+  ) +
+  scale_x_log10(
+    breaks = c(
+      5, 50, 500, 5000, 50000
+    ),
+    labels = c(
+      "5", "50", "500", "5k", "50k"
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0.92, 0.98, by = 0.01),
+    labels = scales::label_percent(
+      accuracy = 1
+    )
+  ) +
+  scale_colour_manual(
+    values = plot_parameter_colors,
+    name = "Parameter setting"
+  ) +
+  scale_shape_manual(
+    values = plot_parameter_shapes,
+    name = "Parameter setting"
+  ) +
+  labs(
+    title = "Empirical confidence interval coverage",
+    subtitle = paste0(
+      "Coverage of nominal ",
+      100 * confidence_level,
+      "% normal-approximation confidence intervals"
+    ),
+    x = "Sample size (log scale)",
+    y = "Empirical coverage probability",
+    caption = paste0(
+      "The horizontal dashed line indicates the nominal ",
+      100 * confidence_level,
+      "% coverage probability.\n",
+      "Confidence intervals use the known theoretical ",
+      "population standard deviation."
+    )
+  ) +
+  plot_theme
+
+print(coverage_convergence_plot)
+
+coverage_figure_file <- file.path(
+  "figures",
+  "ci_coverage_convergence.pdf"
+)
+
+ggsave(
+  filename = coverage_figure_file,
+  plot = coverage_convergence_plot,
+  device = "pdf",
+  width = 12,
+  height = 8,
+  units = "in",
+  bg = "white"
+)
+
+coverage_family_summary <- coverage_plot_data |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    n_scenarios = n(),
+    minimum_coverage = min(coverage),
+    maximum_coverage = max(coverage),
+    maximum_absolute_coverage_error =
+      max(abs(coverage_error)),
+    .groups = "drop"
+  )
+
+print(
+  coverage_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+coverage_extreme_scenarios <- bind_rows(
+  coverage_plot_data |>
+    slice_min(
+      coverage,
+      n = 1,
+      with_ties = TRUE
+    ) |>
+    mutate(
+      extreme_type = "Minimum coverage"
+    ),
+  coverage_plot_data |>
+    slice_max(
+      coverage,
+      n = 1,
+      with_ties = TRUE
+    ) |>
+    mutate(
+      extreme_type = "Maximum coverage"
+    )
+) |>
+  select(
+    extreme_type,
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    coverage_error
+  )
+
+print(
+  coverage_extreme_scenarios,
+  n = Inf,
+  width = Inf
+)
+
+coverage_figure_summary <- tibble::tibble(
+  figure = "Confidence interval coverage convergence",
+  panels = n_distinct(coverage_plot_data$family),
+  distribution_settings =
+    n_distinct(coverage_plot_data$distribution_id),
+  scenarios = nrow(coverage_plot_data),
+  nominal_coverage = confidence_level,
+  file = coverage_figure_file,
+  size_mb =
+    file.info(coverage_figure_file)$size / 1024^2
+)
+
+stopifnot(
+  file.exists(coverage_figure_file),
+  is.finite(coverage_figure_summary$size_mb),
+  coverage_figure_summary$size_mb > 0,
+  coverage_figure_summary$panels ==
+    cumulative_simulation_summary$distribution_families,
+  coverage_figure_summary$distribution_settings ==
+    cumulative_simulation_summary$distribution_settings,
+  coverage_figure_summary$scenarios ==
+    cumulative_simulation_summary$total_scenarios,
+  sum(coverage_family_summary$n_scenarios) ==
+    nrow(final_summary),
+  sum(coverage_family_summary$n_settings) ==
+    cumulative_simulation_summary$distribution_settings,
+  min(coverage_family_summary$minimum_coverage) ==
+    min(final_summary$coverage),
+  max(coverage_family_summary$maximum_coverage) ==
+    max(final_summary$coverage),
+  max(
+    coverage_family_summary$maximum_absolute_coverage_error
+  ) == max(abs(final_summary$coverage_error))
+)
+
+print(
+  coverage_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Confidence interval coverage convergence figure successfully created.\n")
+cat("Confidence interval coverage summary checks passed.\n")
+cat("Confidence interval coverage figure file checks passed.\n")
+cat("All confidence interval coverage visualizations successfully completed.\n")
+```
+
+## 10.4 Tail Noncoverage Visualization
+
+```{r}
+tail_distribution_levels <- paste(
+  distribution_grid$family,
+  distribution_grid$setting,
+  sep = "\n"
+)
+
+tail_plot_data <- plot_tail_data |>
+  mutate(
+    distribution_label = factor(
+      paste(family, setting, sep = "\n"),
+      levels = tail_distribution_levels
+    )
+  )
+
+stopifnot(
+  nrow(tail_plot_data) ==
+    nrow(final_summary) * 2L,
+  n_distinct(tail_plot_data$distribution_id) ==
+    nrow(distribution_grid),
+  n_distinct(tail_plot_data$distribution_label) ==
+    nrow(distribution_grid),
+  !anyNA(tail_plot_data$distribution_label),
+  !anyNA(tail_plot_data$tail),
+  all(is.finite(tail_plot_data$noncoverage_probability)),
+  all(tail_plot_data$noncoverage_probability >= 0),
+  all(tail_plot_data$noncoverage_probability <= 1),
+  all(tail_plot_data$n > 0),
+  !anyDuplicated(
+    tail_plot_data[c("scenario_id", "tail")]
+  ),
+  all(table(tail_plot_data$scenario_id) == 2L)
+)
+
+tail_lower_data <- tail_plot_data |>
+  filter(tail == "Lower tail")
+
+tail_upper_data <- tail_plot_data |>
+  filter(tail == "Upper tail")
+
+stopifnot(
+  identical(
+    tail_lower_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    tail_upper_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    tail_lower_data$noncoverage_probability,
+    final_summary$lower_noncoverage
+  ),
+  identical(
+    tail_upper_data$noncoverage_probability,
+    final_summary$upper_noncoverage
+  ),
+  all(abs(
+    final_summary$coverage +
+      final_summary$lower_noncoverage +
+      final_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  abs(
+    plot_nominal_tail_probability -
+      (1 - confidence_level) / 2
+  ) < 1e-12
+)
+
+cat("Tail noncoverage visualization data checks passed.\n")
+
+tail_scenario_summary <- plot_simulation_data |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    coverage_error,
+    lower_noncoverage,
+    upper_noncoverage
+  ) |>
+  mutate(
+    lower_tail_error =
+      lower_noncoverage - plot_nominal_tail_probability,
+    upper_tail_error =
+      upper_noncoverage - plot_nominal_tail_probability,
+    absolute_tail_imbalance =
+      abs(lower_noncoverage - upper_noncoverage),
+    maximum_absolute_tail_error = pmax(
+      abs(lower_tail_error),
+      abs(upper_tail_error)
+    ),
+    opposite_tail_errors =
+      lower_tail_error * upper_tail_error < 0
+  )
+
+stopifnot(
+  nrow(tail_scenario_summary) == nrow(final_summary),
+  all(tail_scenario_summary$absolute_tail_imbalance >= 0),
+  all(tail_scenario_summary$maximum_absolute_tail_error >= 0),
+  all(abs(
+    tail_scenario_summary$coverage_error +
+      tail_scenario_summary$lower_tail_error +
+      tail_scenario_summary$upper_tail_error
+  ) < 1e-12)
+)
+
+tail_family_summary <- tail_scenario_summary |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    n_scenarios = n(),
+    minimum_lower_noncoverage = min(lower_noncoverage),
+    maximum_lower_noncoverage = max(lower_noncoverage),
+    minimum_upper_noncoverage = min(upper_noncoverage),
+    maximum_upper_noncoverage = max(upper_noncoverage),
+    maximum_absolute_tail_imbalance =
+      max(absolute_tail_imbalance),
+    maximum_absolute_tail_error =
+      max(maximum_absolute_tail_error),
+    opposite_tail_error_scenarios =
+      sum(opposite_tail_errors),
+    .groups = "drop"
+  )
+
+print(
+  tail_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+tail_imbalance_extremes <- tail_scenario_summary |>
+  arrange(desc(absolute_tail_imbalance)) |>
+  slice_head(n = 5L) |>
+  select(
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    lower_noncoverage,
+    upper_noncoverage,
+    absolute_tail_imbalance
+  )
+
+print(
+  tail_imbalance_extremes,
+  n = Inf,
+  width = Inf
+)
+
+tail_coverage_tolerance <- 0.005
+
+tail_cancellation_examples <- tail_scenario_summary |>
+  filter(
+    abs(coverage_error) <= tail_coverage_tolerance,
+    opposite_tail_errors
+  ) |>
+  arrange(desc(absolute_tail_imbalance)) |>
+  slice_head(n = 5L) |>
+  select(
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    coverage_error,
+    lower_noncoverage,
+    upper_noncoverage,
+    absolute_tail_imbalance
+  )
+
+print(
+  tail_cancellation_examples,
+  n = Inf,
+  width = Inf
+)
+
+stopifnot(
+  nrow(tail_family_summary) ==
+    length(plot_family_levels),
+  sum(tail_family_summary$n_scenarios) ==
+    nrow(final_summary),
+  sum(tail_family_summary$n_settings) ==
+    nrow(distribution_grid),
+  max(
+    tail_family_summary$maximum_absolute_tail_imbalance
+  ) ==
+    max(tail_scenario_summary$absolute_tail_imbalance),
+  max(
+    tail_family_summary$maximum_absolute_tail_error
+  ) ==
+    max(tail_scenario_summary$maximum_absolute_tail_error),
+  all(
+    abs(tail_cancellation_examples$coverage_error) <=
+      tail_coverage_tolerance
+  )
+)
+
+cat("Tail noncoverage summary checks passed.\n")
+
+tail_noncoverage_plot <- ggplot(
+  tail_plot_data,
+  aes(
+    x = n,
+    y = noncoverage_probability,
+    colour = tail,
+    shape = tail,
+    group = tail
+  )
+) +
+  geom_hline(
+    yintercept = plot_nominal_tail_probability,
+    linetype = "dashed",
+    colour = "grey35",
+    linewidth = 0.5
+  ) +
+  geom_line(
+    linewidth = 0.6
+  ) +
+  geom_point(
+    size = 1.7
+  ) +
+  facet_wrap(
+    vars(distribution_label),
+    ncol = 4
+  ) +
+  scale_x_log10(
+    breaks = c(5, 50, 500, 5000, 50000),
+    labels = c("5", "50", "500", "5k", "50k")
+  ) +
+  scale_y_continuous(
+    breaks = c(0, 0.025, 0.05, 0.075),
+    labels = scales::label_percent(accuracy = 0.1)
+  ) +
+  scale_colour_manual(
+    name = "Noncoverage tail",
+    values = plot_tail_colors
+  ) +
+  scale_shape_manual(
+    name = "Noncoverage tail",
+    values = c(
+      "Lower tail" = 16,
+      "Upper tail" = 17
+    )
+  ) +
+  labs(
+    title = "Lower- and upper-tail noncoverage",
+    subtitle = paste(
+      "Tail probabilities of nominal 95%",
+      "normal-approximation confidence intervals"
+    ),
+    x = "Sample size (log scale)",
+    y = "Empirical noncoverage probability",
+    caption = paste(
+      "The horizontal dashed line indicates the nominal 2.5% probability for each tail.",
+      "Lower and upper tails correspond to standardized sample means below and above the normal critical values, respectively.",
+      sep = "\n"
+    )
+  ) +
+  plot_theme +
+  theme(
+    strip.text = element_text(size = 9),
+    axis.text = element_text(size = 8)
+  )
+
+print(tail_noncoverage_plot)
+
+tail_noncoverage_figure_file <- file.path(
+  "figures",
+  "tail_noncoverage_convergence.pdf"
+)
+
+ggsave(
+  filename = tail_noncoverage_figure_file,
+  plot = tail_noncoverage_plot,
+  device = "pdf",
+  width = 12,
+  height = 11,
+  units = "in"
+)
+
+stopifnot(
+  file.exists(tail_noncoverage_figure_file),
+  file.info(tail_noncoverage_figure_file)$size > 0
+)
+
+tail_figure_summary <- tibble::tibble(
+  figure = "Tail noncoverage convergence",
+  panels = n_distinct(tail_plot_data$distribution_label),
+  distribution_settings =
+    n_distinct(tail_plot_data$distribution_id),
+  scenarios = n_distinct(tail_plot_data$scenario_id),
+  plotted_observations = nrow(tail_plot_data),
+  nominal_tail_probability = plot_nominal_tail_probability,
+  file = tail_noncoverage_figure_file,
+  size_mb =
+    file.info(tail_noncoverage_figure_file)$size / 1024^2
+)
+
+print(
+  tail_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Tail noncoverage convergence figure successfully created.\n")
+cat("Tail noncoverage figure file checks passed.\n")
+cat("All tail noncoverage visualizations successfully completed.\n")
+```
+
+## 10.5 Accuracy Classification Visualization
+
+```{r}
+#| fig-width: 15
+#| fig-height: 9
+
+classification_n_levels <- sort(
+  unique(plot_status_data$n)
+)
+
+classification_n_labels <- ifelse(
+  classification_n_levels >= 1000,
+  paste0(classification_n_levels / 1000, "k"),
+  as.character(classification_n_levels)
+)
+
+classification_distribution_levels <- paste(
+  plot_distribution_key$family,
+  plot_distribution_key$setting,
+  sep = ": "
+)
+
+classification_plot_data <- plot_status_data |>
+  mutate(
+    sample_size_label = factor(
+      n,
+      levels = classification_n_levels,
+      labels = classification_n_labels
+    ),
+    distribution_label = factor(
+      paste(family, setting, sep = ": "),
+      levels = rev(classification_distribution_levels)
+    ),
+    status_label = recode(
+      as.character(status),
+      "Pass" = "P",
+      "Uncertain" = "U",
+      "Fail" = "F"
+    )
+  )
+
+classification_expected_status <- ifelse(
+  classification_plot_data$dkw_upper <=
+    classification_plot_data$threshold,
+  "Pass",
+  ifelse(
+    classification_plot_data$dkw_lower >
+      classification_plot_data$threshold,
+    "Fail",
+    "Uncertain"
+  )
+)
+
+stopifnot(
+  nrow(classification_plot_data) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  n_distinct(classification_plot_data$distribution_id) ==
+    n_distinct(final_summary$distribution_id),
+  n_distinct(classification_plot_data$threshold) ==
+    length(accuracy_thresholds),
+  !anyNA(classification_plot_data$sample_size_label),
+  !anyNA(classification_plot_data$distribution_label),
+  !anyNA(classification_plot_data$status),
+  !anyNA(classification_plot_data$status_label),
+  !anyDuplicated(
+    classification_plot_data[
+      c("distribution_id", "n", "threshold")
+    ]
+  ),
+  setequal(
+    classification_plot_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  all(
+    table(classification_plot_data$scenario_id) ==
+      length(accuracy_thresholds)
+  ),
+  identical(
+    as.character(classification_plot_data$status),
+    classification_expected_status
+  )
+)
+
+cat("Accuracy classification visualization data checks passed.\n")
+
+accuracy_classification_summary <- classification_plot_data |>
+  count(
+    threshold_label,
+    status,
+    name = "n_scenarios",
+    .drop = FALSE
+  ) |>
+  group_by(threshold_label) |>
+  mutate(
+    proportion = n_scenarios / sum(n_scenarios),
+    percentage = 100 * proportion
+  ) |>
+  ungroup()
+
+print(
+  accuracy_classification_summary,
+  n = Inf,
+  width = Inf
+)
+
+classification_threshold_summary <-
+  accuracy_classification_summary |>
+  group_by(threshold_label) |>
+  summarise(
+    total_scenarios = sum(n_scenarios),
+    total_proportion = sum(proportion),
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(accuracy_classification_summary) ==
+    length(accuracy_thresholds) *
+      length(plot_status_levels),
+  all(
+    classification_threshold_summary$total_scenarios ==
+      nrow(final_summary)
+  ),
+  all(
+    abs(
+      classification_threshold_summary$total_proportion - 1
+    ) < 1e-12
+  ),
+  sum(accuracy_classification_summary$n_scenarios) ==
+    nrow(classification_plot_data)
+)
+
+for (threshold in accuracy_thresholds) {
+  status_column <- paste0("status_", threshold)
+
+  observed_counts <- table(
+    factor(
+      classification_plot_data$status[
+        classification_plot_data$threshold == threshold
+      ],
+      levels = plot_status_levels
+    )
+  )
+
+  expected_counts <- table(
+    factor(
+      final_summary[[status_column]],
+      levels = plot_status_levels
+    )
+  )
+
+  stopifnot(
+    identical(
+      observed_counts,
+      expected_counts
+    )
+  )
+}
+
+cat("Accuracy classification summary checks passed.\n")
+
+accuracy_classification_plot <- ggplot(
+  classification_plot_data,
+  aes(
+    x = sample_size_label,
+    y = distribution_label,
+    fill = status
+  )
+) +
+  geom_tile(
+    width = 0.94,
+    height = 0.94,
+    colour = "white",
+    linewidth = 0.25
+  ) +
+  geom_text(
+    aes(label = status_label),
+    size = 2.6,
+    colour = "black"
+  ) +
+  facet_wrap(
+    ~ threshold_label,
+    nrow = 1
+  ) +
+  scale_fill_manual(
+    values = plot_status_colors,
+    breaks = plot_status_levels,
+    drop = FALSE
+  ) +
+  scale_x_discrete(
+    drop = FALSE,
+    expand = expansion(add = 0.5)
+  ) +
+  scale_y_discrete(
+    drop = FALSE,
+    expand = expansion(add = 0.5)
+  ) +
+  labs(
+    title = "Accuracy classification of the normal approximation",
+    subtitle = paste(
+      "Classification based on DKW confidence bounds",
+      "for Kolmogorov distance"
+    ),
+    x = "Tested sample size",
+    y = "Distribution setting",
+    fill = "Accuracy classification",
+    caption = paste(
+      "P = Pass; U = Uncertain; F = Fail.",
+      "Blank cells indicate sample sizes that were not simulated.",
+      "\nSample sizes are displayed as equally spaced categories."
+    )
+  ) +
+  plot_theme +
+  theme(
+    panel.grid = element_blank(),
+    panel.background = element_rect(
+      fill = "white",
+      colour = NA
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      size = 9
+    ),
+    axis.text.y = element_text(
+      size = 9
+    ),
+    panel.spacing = grid::unit(
+      1.2, "lines"
+    ),
+    legend.key.width = grid::unit(
+      1.3, "lines"
+    )
+  )
+
+print(accuracy_classification_plot)
+
+accuracy_classification_figure_file <- file.path(
+  "figures",
+  "accuracy_classification_heatmap.pdf"
+)
+
+ggsave(
+  filename = accuracy_classification_figure_file,
+  plot = accuracy_classification_plot,
+  device = "pdf",
+  width = 15,
+  height = 9,
+  units = "in"
+)
+
+stopifnot(
+  file.exists(
+    accuracy_classification_figure_file
+  ),
+  file.info(
+    accuracy_classification_figure_file
+  )$size > 0
+)
+
+classification_total_cells <-
+  length(classification_distribution_levels) *
+  length(classification_n_levels) *
+  length(accuracy_thresholds)
+
+classification_blank_cells <-
+  classification_total_cells -
+  nrow(classification_plot_data)
+
+classification_figure_summary <- tibble::tibble(
+  figure = "Accuracy classification heatmap",
+  panels = length(accuracy_thresholds),
+  distribution_settings =
+    length(classification_distribution_levels),
+  sample_size_levels =
+    length(classification_n_levels),
+  simulation_scenarios =
+    n_distinct(classification_plot_data$scenario_id),
+  classified_cells =
+    nrow(classification_plot_data),
+  blank_cells =
+    classification_blank_cells,
+  total_cells =
+    classification_total_cells,
+  file =
+    accuracy_classification_figure_file,
+  size_mb =
+    file.info(accuracy_classification_figure_file)$size / 1024^2
+)
+
+stopifnot(
+  classification_figure_summary$simulation_scenarios ==
+    nrow(final_summary),
+  classification_figure_summary$classified_cells ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  classification_figure_summary$blank_cells >= 0,
+  classification_figure_summary$classified_cells +
+    classification_figure_summary$blank_cells ==
+    classification_figure_summary$total_cells
+)
+
+print(
+  classification_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Accuracy classification heatmap successfully created.\n")
+cat("Accuracy classification figure file checks passed.\n")
+cat("Accuracy classification cell accounting checks passed.\n")
+cat("All accuracy classification visualizations successfully completed.\n")
+```
+
+## 10.6 Sample Size Guidelines Visualization
+
+```{r}
+stopifnot(
+  nrow(plot_guideline_data) ==
+    guideline_construction_summary$guideline_entries,
+  n_distinct(plot_guideline_data$distribution_id) ==
+    nrow(distribution_grid),
+  n_distinct(plot_guideline_data$threshold) ==
+    length(accuracy_thresholds),
+  identical(
+    levels(plot_guideline_data$guideline_type),
+    plot_guideline_levels
+  ),
+  !anyNA(plot_guideline_data$distribution_label),
+  !anyNA(plot_guideline_data$threshold_label),
+  !anyNA(plot_guideline_data$guideline_type),
+  all(
+    is.finite(
+      plot_guideline_data$minimum_n[
+        !is.na(plot_guideline_data$minimum_n)
+      ]
+    )
+  ),
+  all(
+    plot_guideline_data$minimum_n[
+      !is.na(plot_guideline_data$minimum_n)
+    ] > 0
+  ),
+  !anyDuplicated(
+    plot_guideline_data[
+      c(
+        "distribution_id",
+        "threshold",
+        "guideline_type"
+      )
+    ]
+  )
+)
+
+cat("Sample size guideline visualization data checks passed.\n")
+
+guideline_distribution_levels <- levels(
+  plot_guideline_data$distribution_label
+)
+
+guideline_vertical_offsets <- setNames(
+  c(0.23, 0, -0.23),
+  plot_guideline_levels
+)
+
+guideline_plot_shapes <- setNames(
+  c(16, 17, 15),
+  plot_guideline_levels
+)
+
+guideline_dotplot_data <- plot_guideline_data |>
+  mutate(
+    distribution_position =
+      length(guideline_distribution_levels) +
+      1L - as.integer(distribution_label),
+    vertical_offset = unname(
+      guideline_vertical_offsets[
+        as.character(guideline_type)
+      ]
+    ),
+    plot_position =
+      distribution_position + vertical_offset
+  ) |>
+  filter(
+    !is.na(minimum_n)
+  )
+
+stopifnot(
+  nrow(guideline_dotplot_data) ==
+    guideline_construction_summary$available_guideline_entries,
+  !anyNA(guideline_dotplot_data$distribution_position),
+  !anyNA(guideline_dotplot_data$vertical_offset),
+  !anyNA(guideline_dotplot_data$plot_position),
+  all(
+    abs(
+      guideline_dotplot_data$plot_position -
+        guideline_dotplot_data$distribution_position
+    ) < 0.5
+  ),
+  !anyDuplicated(
+    guideline_dotplot_data[
+      c(
+        "threshold",
+        "plot_position"
+      )
+    ]
+  ),
+  all(
+    guideline_dotplot_data$minimum_n >=
+      guideline_dotplot_data$minimum_tested_n
+  ),
+  all(
+    guideline_dotplot_data$minimum_n <=
+      guideline_dotplot_data$maximum_tested_n
+  )
+)
+
+cat("Sample size guideline plotting position checks passed.\n")
+
+guideline_visualization_summary <- plot_guideline_data |>
+  group_by(
+    threshold_label,
+    guideline_type
+  ) |>
+  summarise(
+    n_settings = n(),
+    available = sum(!is.na(minimum_n)),
+    unavailable = sum(is.na(minimum_n)),
+    minimum_guideline = if (
+      all(is.na(minimum_n))
+    ) {
+      NA_real_
+    } else {
+      min(minimum_n, na.rm = TRUE)
+    },
+    maximum_guideline = if (
+      all(is.na(minimum_n))
+    ) {
+      NA_real_
+    } else {
+      max(minimum_n, na.rm = TRUE)
+    },
+    .groups = "drop"
+  )
+
+print(
+  guideline_visualization_summary,
+  n = Inf,
+  width = Inf
+)
+
+stopifnot(
+  nrow(guideline_visualization_summary) ==
+    length(accuracy_thresholds) *
+      length(plot_guideline_levels),
+  all(
+    guideline_visualization_summary$n_settings ==
+      nrow(distribution_grid)
+  ),
+  sum(guideline_visualization_summary$available) ==
+    guideline_construction_summary$available_guideline_entries,
+  sum(guideline_visualization_summary$unavailable) ==
+    guideline_construction_summary$unavailable_guideline_entries
+)
+
+cat("Sample size guideline visualization summary checks passed.\n")
+
+guideline_x_breaks <- c(
+  5, 20, 100, 500, 2000, 5000, 20000
+)
+
+guideline_x_labels <- c(
+  "5", "20", "100", "500", "2k", "5k", "20k"
+)
+
+guideline_row_separators <- seq(
+  1.5,
+  length(guideline_distribution_levels) - 0.5,
+  by = 1
+)
+
+sample_size_guidelines_plot <- ggplot(
+  guideline_dotplot_data,
+  aes(
+    x = minimum_n,
+    y = plot_position,
+    colour = guideline_type,
+    shape = guideline_type
+  )
+) +
+  geom_hline(
+    yintercept = guideline_row_separators,
+    colour = "grey90",
+    linewidth = 0.3
+  ) +
+  geom_point(
+    size = 2.6,
+    alpha = 0.95
+  ) +
+  facet_wrap(
+    vars(threshold_label),
+    nrow = 1,
+    scales = "fixed"
+  ) +
+  scale_x_log10(
+    breaks = guideline_x_breaks,
+    labels = guideline_x_labels,
+    expand = expansion(mult = c(0.04, 0.06))
+  ) +
+  scale_y_continuous(
+    breaks = seq_along(
+      guideline_distribution_levels
+    ),
+    labels = rev(
+      guideline_distribution_levels
+    ),
+    expand = expansion(add = 0.65)
+  ) +
+  scale_colour_manual(
+    name = "Sample size guideline",
+    values = plot_guideline_colors,
+    breaks = plot_guideline_levels,
+    drop = FALSE
+  ) +
+  scale_shape_manual(
+    name = "Sample size guideline",
+    values = guideline_plot_shapes,
+    breaks = plot_guideline_levels,
+    drop = FALSE
+  ) +
+  labs(
+    title = "Sample size guidelines for the central limit theorem",
+    subtitle = paste(
+      "Comparison of empirical, DKW-supported,",
+      "and stable DKW-supported minimum sample sizes"
+    ),
+    x = "Minimum tested sample size (log scale)",
+    y = "Distribution setting",
+    caption = paste(
+      "Points are vertically offset within each",
+      "distribution setting to avoid overlap.\n",
+      "Stable minima require all larger tested sample",
+      "sizes to satisfy the DKW-supported criterion.\n",
+      "All guidelines refer to the tested sample size",
+      "grid rather than all possible sample sizes.",
+      sep = " "
+    )
+  ) +
+  plot_theme +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.spacing = grid::unit(1, "lines"),
+    axis.text.y = element_text(
+      size = 9
+    ),
+    axis.text.x = element_text(
+      size = 9
+    ),
+    legend.text = element_text(
+      size = 9
+    ),
+    legend.position = "bottom",
+    plot.margin = margin(
+      10, 15, 10, 10
+    )
+  )
+
+print(sample_size_guidelines_plot)
+
+guideline_figure_file <- file.path(
+  "figures", "sample_size_guidelines.pdf"
+)
+
+ggsave(
+  filename = guideline_figure_file,
+  plot = sample_size_guidelines_plot,
+  device = "pdf",
+  width = 14,
+  height = 9.5,
+  units = "in",
+  bg = "white"
+)
+
+stopifnot(
+  file.exists(guideline_figure_file),
+  file.info(guideline_figure_file)$size > 0
+)
+
+guideline_figure_summary <- tibble::tibble(
+  figure = "Sample size guidelines",
+  panels =
+    n_distinct(guideline_dotplot_data$threshold_label),
+  distribution_settings =
+    n_distinct(guideline_dotplot_data$distribution_id),
+  guideline_types =
+    n_distinct(guideline_dotplot_data$guideline_type),
+  guideline_groups =
+    nrow(sample_size_guidelines),
+  total_guideline_entries =
+    nrow(plot_guideline_data),
+  plotted_observations =
+    nrow(guideline_dotplot_data),
+  unavailable_guideline_entries =
+    sum(is.na(plot_guideline_data$minimum_n)),
+  minimum_sample_size =
+    min(guideline_dotplot_data$minimum_n),
+  maximum_sample_size =
+    max(guideline_dotplot_data$minimum_n),
+  file = guideline_figure_file,
+  size_mb =
+    file.info(guideline_figure_file)$size / 1024^2
+)
+
+stopifnot(
+  guideline_figure_summary$panels ==
+    length(accuracy_thresholds),
+  guideline_figure_summary$distribution_settings ==
+    nrow(distribution_grid),
+  guideline_figure_summary$guideline_types ==
+    length(plot_guideline_levels),
+  guideline_figure_summary$guideline_groups ==
+    guideline_construction_summary$guideline_groups,
+  guideline_figure_summary$total_guideline_entries ==
+    guideline_construction_summary$guideline_entries,
+  guideline_figure_summary$plotted_observations ==
+    guideline_construction_summary$available_guideline_entries,
+  guideline_figure_summary$unavailable_guideline_entries ==
+    guideline_construction_summary$unavailable_guideline_entries,
+  guideline_figure_summary$plotted_observations +
+    guideline_figure_summary$unavailable_guideline_entries ==
+    guideline_figure_summary$total_guideline_entries
+)
+
+print(
+  guideline_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Sample size guideline figure successfully created.\n")
+cat("Sample size guideline figure file checks passed.\n")
+cat("Sample size guideline figure accounting checks passed.\n")
+cat("All sample size guideline visualizations successfully completed.\n")
+```
+
+## 10.7 Monte Carlo Refinement Visualization
+
+```{r}
+stopifnot(
+  nrow(plot_refinement_data) == nrow(final_summary),
+  identical(
+    plot_refinement_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  all(plot_refinement_data$B_initial == B_main),
+  all(
+    plot_refinement_data$B_final ==
+      final_summary$B
+  ),
+  all(
+    plot_refinement_data$was_refined ==
+      final_summary$was_refined
+  ),
+  all(abs(
+    plot_refinement_data$kd_final -
+      final_summary$kd
+  ) < 1e-12),
+  all(
+    plot_refinement_data$uncertain_final ==
+      final_summary$any_uncertain
+  ),
+  all(
+    plot_refinement_data$was_refined ==
+      (plot_refinement_data$B_final == B_refined)
+  ),
+  all(
+    plot_refinement_data$uncertain_initial ==
+      plot_refinement_data$was_refined
+  )
+)
+
+cat("Monte Carlo refinement visualization data checks passed.\n")
+
+refinement_radius_data <- tibble::tibble(
+  simulation_phase = factor(
+    c(
+      "Initial simulation",
+      "Refined simulation"
+    ),
+    levels = c(
+      "Initial simulation",
+      "Refined simulation"
+    )
+  ),
+  B = c(
+    B_main,
+    B_refined
+  ),
+  dkw_epsilon = sqrt(
+    log(2 / alpha_stage) /
+      (2 * c(B_main, B_refined))
+  )
+) |>
+  mutate(
+    replication_label = paste0(
+      simulation_phase,
+      "\nB = ",
+      format(
+        B,
+        big.mark = ",",
+        scientific = FALSE,
+        trim = TRUE
+      )
+    ),
+    replication_label = factor(
+      replication_label,
+      levels = replication_label
+    )
+  )
+
+refinement_radius_reduction <-
+  1 -
+  refinement_radius_data$dkw_epsilon[2] /
+  refinement_radius_data$dkw_epsilon[1]
+
+stopifnot(
+  nrow(refinement_radius_data) == 2L,
+  all(
+    refinement_radius_data$dkw_epsilon > 0
+  ),
+  all(abs(
+    final_summary$dkw_epsilon -
+      sqrt(
+        log(2 / alpha_stage) /
+          (2 * final_summary$B)
+      )
+  ) < 1e-12),
+  abs(
+    refinement_radius_reduction -
+      (1 - sqrt(B_main / B_refined))
+  ) < 1e-12,
+  refinement_radius_reduction > 0,
+  refinement_radius_reduction < 1
+)
+
+print(
+  refinement_radius_data,
+  width = Inf
+)
+
+cat("DKW uncertainty reduction checks passed.\n")
+
+refinement_radius_plot <- ggplot(
+  refinement_radius_data,
+  aes(
+    x = replication_label,
+    y = dkw_epsilon,
+    fill = simulation_phase
+  )
+) +
+  geom_col(
+    width = 0.55
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("%.5f", dkw_epsilon)
+    ),
+    vjust = -0.6,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Initial simulation" = "#999999",
+      "Refined simulation" = "#0072B2"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(
+      0,
+      max(refinement_radius_data$dkw_epsilon) * 1.2
+    ),
+    expand = expansion(
+      mult = c(0, 0)
+    ),
+    labels = scales::label_number(
+      accuracy = 0.001
+    )
+  ) +
+  labs(
+    title = "Reduction in Monte Carlo uncertainty",
+    subtitle = sprintf(
+      "Increasing the replication budget reduces the DKW error bound by %.2f%%",
+      100 * refinement_radius_reduction
+    ),
+    x = NULL,
+    y = "DKW error bound",
+    caption = paste(
+      "Both stages use the same stage-specific error probability.",
+      "The DKW error bound decreases proportionally to the inverse",
+      "square root of the number of Monte Carlo replications.",
+      sep = "\n"
+    )
+  ) +
+  plot_theme +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(
+      size = 11
+    )
+  )
+
+print(refinement_radius_plot)
+
+refinement_radius_figure_file <- file.path(
+  "figures",
+  "monte_carlo_uncertainty_reduction.pdf"
+)
+
+ggsave(
+  filename = refinement_radius_figure_file,
+  plot = refinement_radius_plot,
+  width = 9,
+  height = 6,
+  units = "in",
+  bg = "white"
+)
+
+refinement_classification_plot_data <-
+  plot_refinement_status_data |>
+  count(
+    simulation_phase,
+    threshold_label,
+    status,
+    name = "n_scenarios",
+    .drop = FALSE
+  ) |>
+  group_by(
+    simulation_phase,
+    threshold_label
+  ) |>
+  mutate(
+    proportion = n_scenarios / sum(n_scenarios),
+    percentage = 100 * proportion
+  ) |>
+  ungroup()
+
+refinement_classification_totals <-
+  refinement_classification_plot_data |>
+  group_by(
+    simulation_phase,
+    threshold_label
+  ) |>
+  summarise(
+    total_scenarios = sum(n_scenarios),
+    total_proportion = sum(proportion),
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(refinement_classification_plot_data) ==
+    length(accuracy_thresholds) *
+      length(plot_status_levels) * 2L,
+  nrow(refinement_classification_totals) ==
+    length(accuracy_thresholds) * 2L,
+  all(
+    refinement_classification_totals$total_scenarios ==
+      nrow(final_summary)
+  ),
+  all(abs(
+    refinement_classification_totals$total_proportion - 1
+  ) < 1e-12),
+  sum(
+    refinement_classification_plot_data$n_scenarios
+  ) ==
+    nrow(plot_refinement_status_data)
+)
+
+cat("Refinement classification accounting checks passed.\n")
+
+print(
+  refinement_classification_plot_data,
+  n = Inf,
+  width = Inf
+)
+
+refinement_classification_plot <- ggplot(
+  refinement_classification_plot_data,
+  aes(
+    x = simulation_phase,
+    y = n_scenarios,
+    fill = status
+  )
+) +
+  geom_col(
+    width = 0.65,
+    colour = "white",
+    linewidth = 0.4,
+    position = position_stack(
+      reverse = TRUE
+    )
+  ) +
+  geom_text(
+    aes(
+      label = ifelse(
+        n_scenarios > 0,
+        n_scenarios,
+        ""
+      )
+    ),
+    position = position_stack(
+      vjust = 0.5,
+      reverse = TRUE
+    ),
+    size = 3.2,
+    colour = "black"
+  ) +
+  facet_wrap(
+    vars(threshold_label),
+    nrow = 1
+  ) +
+  scale_fill_manual(
+    values = plot_status_colors,
+    breaks = plot_status_levels,
+    drop = FALSE
+  ) +
+  scale_y_continuous(
+    breaks = c(
+      0, 50, 100, 150,
+      nrow(final_summary)
+    ),
+    limits = c(
+      0,
+      nrow(final_summary)
+    ),
+    expand = expansion(
+      mult = c(0, 0.02)
+    )
+  ) +
+  labs(
+    title = "Accuracy classification before and after refinement",
+    subtitle = "Comparison of initial and final classifications across all simulated scenarios",
+    x = NULL,
+    y = "Number of simulation scenarios",
+    fill = "Accuracy classification",
+    caption = paste(
+      "Both phases include the same set of initial and extension scenarios.",
+      "Selected scenarios receive additional Monte Carlo replications;",
+      "unselected scenarios retain their initial simulation results.",
+      sep = "\n"
+    )
+  ) +
+  plot_theme +
+  theme(
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(
+      size = 10
+    )
+  )
+
+print(refinement_classification_plot)
+
+refinement_classification_figure_file <- file.path(
+  "figures",
+  "monte_carlo_refinement_classification.pdf"
+)
+
+ggsave(
+  filename = refinement_classification_figure_file,
+  plot = refinement_classification_plot,
+  width = 10,
+  height = 7,
+  units = "in",
+  bg = "white"
+)
+
+refinement_visualization_effect_summary <-
+  plot_refinement_data |>
+  summarise(
+    total_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    newly_uncertain_scenarios = sum(
+      !uncertain_initial & uncertain_final
+    ),
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_scenarios / initial_uncertain,
+      NA_real_
+    ),
+    initial_uncertain_rate =
+      initial_uncertain / total_scenarios,
+    final_uncertain_rate =
+      final_uncertain / total_scenarios
+  )
+
+stopifnot(
+  refinement_visualization_effect_summary$total_scenarios ==
+    cumulative_simulation_summary$total_scenarios,
+  refinement_visualization_effect_summary$refined_scenarios ==
+    cumulative_simulation_summary$scenarios_B_refined,
+  refinement_visualization_effect_summary$final_uncertain ==
+    cumulative_simulation_summary$remaining_uncertain_scenarios,
+  refinement_visualization_effect_summary$resolved_scenarios ==
+    refinement_visualization_effect_summary$initial_uncertain -
+      refinement_visualization_effect_summary$final_uncertain +
+      refinement_visualization_effect_summary$newly_uncertain_scenarios,
+  refinement_visualization_effect_summary$newly_uncertain_scenarios ==
+    0L
+)
+
+print(
+  refinement_visualization_effect_summary,
+  width = Inf
+)
+
+cat("Monte Carlo refinement effect summary checks passed.\n")
+
+refinement_uncertainty_summary <- tibble::tibble(
+  initial_replications = B_main,
+  refined_replications = B_refined,
+  initial_dkw_epsilon =
+    refinement_radius_data$dkw_epsilon[1],
+  refined_dkw_epsilon =
+    refinement_radius_data$dkw_epsilon[2],
+  relative_reduction =
+    refinement_radius_reduction,
+  percentage_reduction =
+    100 * refinement_radius_reduction
+)
+
+print(
+  refinement_uncertainty_summary,
+  width = Inf
+)
+
+refinement_figure_summary <- tibble::tibble(
+  figure = c(
+    "Monte Carlo uncertainty reduction",
+    "Monte Carlo refinement classification"
+  ),
+  panels = c(
+    1L,
+    length(accuracy_thresholds)
+  ),
+  plotted_observations = c(
+    nrow(refinement_radius_data),
+    nrow(refinement_classification_plot_data)
+  ),
+  file = c(
+    refinement_radius_figure_file,
+    refinement_classification_figure_file
+  )
+) |>
+  mutate(
+    size_mb = file.info(file)$size / 1024^2
+  )
+
+stopifnot(
+  nrow(refinement_figure_summary) == 2L,
+  all(
+    file.exists(refinement_figure_summary$file)
+  ),
+  all(
+    is.finite(refinement_figure_summary$size_mb)
+  ),
+  all(
+    refinement_figure_summary$size_mb > 0
+  ),
+  !anyDuplicated(
+    refinement_figure_summary$file
+  ),
+  sum(
+    refinement_figure_summary$panels
+  ) ==
+    1L + length(accuracy_thresholds)
+)
+
+print(
+  refinement_figure_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Monte Carlo uncertainty reduction figure successfully created.\n")
+cat("Monte Carlo refinement classification figure successfully created.\n")
+cat("Monte Carlo refinement figure file checks passed.\n")
+cat("All Monte Carlo refinement visualizations successfully completed.\n")
+```
+
+## 10.8 Visualization Validation and Summary
+
+```{r}
+visualization_manifest_columns <- c(
+  "figure",
+  "panels",
+  "file",
+  "size_mb"
+)
+
+visualization_file_summary <- bind_rows(
+  lapply(
+    list(
+      kd_figure_summary,
+      coverage_figure_summary,
+      tail_figure_summary,
+      classification_figure_summary,
+      guideline_figure_summary,
+      refinement_figure_summary
+    ),
+    "[",
+    visualization_manifest_columns
+  )
+)
+
+expected_figure_files <- file.path(
+  "figures",
+  c(
+    "kolmogorov_distance_convergence.pdf",
+    "kolmogorov_distance_uncertainty.pdf",
+    "ci_coverage_convergence.pdf",
+    "tail_noncoverage_convergence.pdf",
+    "accuracy_classification_heatmap.pdf",
+    "sample_size_guidelines.pdf",
+    "monte_carlo_uncertainty_reduction.pdf",
+    "monte_carlo_refinement_classification.pdf"
+  )
+)
+
+expected_figure_panels <- c(
+  7L, 19L, 7L, 19L,
+  2L, 2L, 1L, 2L
+)
+
+stopifnot(
+  nrow(visualization_file_summary) ==
+    length(expected_figure_files),
+  !anyDuplicated(
+    visualization_file_summary$figure
+  ),
+  !anyDuplicated(
+    visualization_file_summary$file
+  ),
+  setequal(
+    visualization_file_summary$file,
+    expected_figure_files
+  )
+)
+
+visualization_file_summary <-
+  visualization_file_summary |>
+  arrange(
+    match(file, expected_figure_files)
+  )
+
+stopifnot(
+  identical(
+    visualization_file_summary$file,
+    expected_figure_files
+  ),
+  all(
+    visualization_file_summary$panels ==
+      expected_figure_panels
+  )
+)
+
+cat("Visualization manifest completeness checks passed.\n")
+
+visualization_file_info <- file.info(
+  visualization_file_summary$file
+)
+
+stopifnot(
+  all(
+    file.exists(
+      visualization_file_summary$file
+    )
+  ),
+  !anyNA(visualization_file_info$size),
+  all(!visualization_file_info$isdir),
+  all(visualization_file_info$size > 0),
+  all(
+    grepl(
+      "\\.pdf$",
+      visualization_file_summary$file
+    )
+  ),
+  isTRUE(all.equal(
+    visualization_file_summary$size_mb,
+    visualization_file_info$size / 1024^2,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+cat("Visualization file existence and size checks passed.\n")
+
+#' Check the basic structure of a PDF file
+#'
+#' @param file Character string specifying the PDF file path.
+#' @return A logical value indicating whether the PDF header
+#'   and end-of-file marker are present.
+validate_pdf_structure <- function(file) {
+  pdf_bytes <- readBin(
+    file,
+    what = "raw",
+    n = as.integer(file.info(file)$size)
+  )
+
+  valid_header <- identical(
+    head(pdf_bytes, 5L),
+    charToRaw("%PDF-")
+  )
+
+  valid_eof <- length(
+    grepRaw(
+      "%%EOF",
+      tail(pdf_bytes, 1024L),
+      fixed = TRUE
+    )
+  ) > 0L
+
+  valid_header && valid_eof
+}
+
+visualization_file_summary <-
+  visualization_file_summary |>
+  mutate(
+    file_exists = file.exists(file),
+    pdf_structure_valid = vapply(
+      file,
+      validate_pdf_structure,
+      logical(1)
+    )
+  )
+
+stopifnot(
+  all(
+    visualization_file_summary$file_exists
+  ),
+  all(
+    visualization_file_summary$pdf_structure_valid
+  )
+)
+
+cat("Visualization PDF structure checks passed.\n")
+
+stopifnot(
+  nrow(plot_simulation_data) ==
+    nrow(final_summary),
+  nrow(plot_status_data) ==
+    nrow(final_summary) *
+      length(accuracy_thresholds),
+  nrow(plot_guideline_data) ==
+    guideline_construction_summary$guideline_entries,
+  nrow(plot_tail_data) ==
+    nrow(final_summary) * 2L,
+  nrow(plot_refinement_data) ==
+    nrow(final_refinement_comparison),
+  nrow(plot_refinement_status_data) ==
+    nrow(final_refinement_comparison) *
+      length(accuracy_thresholds) * 2L,
+  sum(plot_simulation_data$B) ==
+    cumulative_simulation_summary$total_replications
+)
+
+cat("Visualization data completeness checks passed.\n")
+
+stopifnot(
+  all(
+    kd_figure_summary$scenarios ==
+      nrow(final_summary)
+  ),
+  coverage_figure_summary$scenarios ==
+    nrow(final_summary),
+  tail_figure_summary$scenarios ==
+    nrow(final_summary),
+  tail_figure_summary$plotted_observations ==
+    nrow(plot_tail_data),
+  classification_figure_summary$simulation_scenarios ==
+    nrow(final_summary),
+  classification_figure_summary$classified_cells ==
+    nrow(plot_status_data),
+  guideline_figure_summary$total_guideline_entries ==
+    nrow(plot_guideline_data),
+  guideline_figure_summary$plotted_observations ==
+    sum(!is.na(plot_guideline_data$minimum_n)),
+  guideline_figure_summary$unavailable_guideline_entries ==
+    sum(is.na(plot_guideline_data$minimum_n))
+)
+
+cat("Visualization observation accounting checks passed.\n")
+
+visualization_overall_summary <- tibble::tibble(
+  total_figures =
+    nrow(visualization_file_summary),
+  total_panels =
+    sum(visualization_file_summary$panels),
+  distribution_families =
+    n_distinct(final_summary$family),
+  distribution_settings =
+    n_distinct(final_summary$distribution_id),
+  simulation_scenarios =
+    nrow(final_summary),
+  total_replications =
+    sum(final_summary$B),
+  accuracy_thresholds =
+    length(accuracy_thresholds),
+  guideline_entries =
+    nrow(plot_guideline_data),
+  valid_pdf_files =
+    sum(
+      visualization_file_summary$pdf_structure_valid
+    ),
+  total_size_mb =
+    sum(visualization_file_summary$size_mb)
+)
+
+stopifnot(
+  visualization_overall_summary$total_figures ==
+    length(expected_figure_files),
+  visualization_overall_summary$total_panels ==
+    sum(expected_figure_panels),
+  visualization_overall_summary$distribution_families ==
+    cumulative_simulation_summary$distribution_families,
+  visualization_overall_summary$distribution_settings ==
+    cumulative_simulation_summary$distribution_settings,
+  visualization_overall_summary$simulation_scenarios ==
+    cumulative_simulation_summary$total_scenarios,
+  visualization_overall_summary$total_replications ==
+    cumulative_simulation_summary$total_replications,
+  visualization_overall_summary$guideline_entries ==
+    guideline_construction_summary$guideline_entries,
+  visualization_overall_summary$valid_pdf_files ==
+    visualization_overall_summary$total_figures
+)
+
+cat("Overall visualization consistency checks passed.\n")
+
+visualization_validation_summary <- tibble::tibble(
+  validation = c(
+    "Visualization manifest completeness",
+    "File existence and size",
+    "Basic PDF structure",
+    "Visualization data completeness",
+    "Visualization observation accounting",
+    "Overall visualization consistency"
+  ),
+  result = rep("Passed", 6L)
+)
+
+visualization_summary_file <- file.path(
+  "results",
+  "summary",
+  "visualization_summary.csv"
+)
+
+visualization_validation_file <- file.path(
+  "results",
+  "summary",
+  "visualization_validation_summary.csv"
+)
+
+write.csv(
+  visualization_file_summary,
+  visualization_summary_file,
+  row.names = FALSE
+)
+
+write.csv(
+  visualization_validation_summary,
+  visualization_validation_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(visualization_summary_file),
+  file.exists(visualization_validation_file)
+)
+
+visualization_summary_reloaded <- read.csv(
+  visualization_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+visualization_validation_reloaded <- read.csv(
+  visualization_validation_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(
+    dim(visualization_summary_reloaded),
+    dim(visualization_file_summary)
+  ),
+  identical(
+    names(visualization_summary_reloaded),
+    names(visualization_file_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(visualization_file_summary),
+    visualization_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(visualization_validation_reloaded),
+    dim(visualization_validation_summary)
+  ),
+  identical(
+    names(visualization_validation_reloaded),
+    names(visualization_validation_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(visualization_validation_summary),
+    visualization_validation_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  all(
+    visualization_validation_reloaded$result ==
+      "Passed"
+  )
+)
+
+cat("Visualization summary CSV reloading checks passed.\n")
+
+visualization_saved_files <- tibble::tibble(
+  file = c(
+    visualization_summary_file,
+    visualization_validation_file
+  ),
+  size_mb = file.info(
+    c(
+      visualization_summary_file,
+      visualization_validation_file
+    )
+  )$size / 1024^2
+)
+
+print(
+  visualization_file_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  visualization_overall_summary,
+  width = Inf
+)
+
+print(
+  visualization_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  visualization_saved_files,
+  width = Inf
+)
+
+cat("All visualization PDF files successfully validated.\n")
+cat("Visualization summary successfully saved.\n")
+cat("Visualization validation summary successfully saved.\n")
+cat("All visualization results successfully validated and summarized.\n")
+```
 
 
 

@@ -1,0 +1,9 @@
+"figure","panels","file","size_mb","file_exists","pdf_structure_valid"
+"Kolmogorov distance convergence",7,"figures/kolmogorov_distance_convergence.pdf",0.0139627456665039,TRUE,TRUE
+"Kolmogorov distance uncertainty",19,"figures/kolmogorov_distance_uncertainty.pdf",0.0190362930297852,TRUE,TRUE
+"Confidence interval coverage convergence",7,"figures/ci_coverage_convergence.pdf",0.013819694519043,TRUE,TRUE
+"Tail noncoverage convergence",19,"figures/tail_noncoverage_convergence.pdf",0.0234909057617188,TRUE,TRUE
+"Accuracy classification heatmap",2,"figures/accuracy_classification_heatmap.pdf",0.00944614410400391,TRUE,TRUE
+"Sample size guidelines",2,"figures/sample_size_guidelines.pdf",0.00955104827880859,TRUE,TRUE
+"Monte Carlo uncertainty reduction",1,"figures/monte_carlo_uncertainty_reduction.pdf",0.00452995300292969,TRUE,TRUE
+"Monte Carlo refinement classification",2,"figures/monte_carlo_refinement_classification.pdf",0.00513267517089844,TRUE,TRUE
