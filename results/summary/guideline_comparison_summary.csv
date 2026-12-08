@@ -1,0 +1,3 @@
+"threshold","total_settings","empirical_dkw_comparable","empirical_dkw_equal","dkw_larger_than_empirical","dkw_stable_comparable","dkw_stable_equal","stable_larger_than_dkw"
+0.05,19,19,12,7,19,19,0
+0.02,19,19,7,12,19,19,0

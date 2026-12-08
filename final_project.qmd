@@ -4348,6 +4348,896 @@ cat("All final simulation results successfully saved and validated.\n")
 
 
 
+# 9. Sample Size Guidelines
+
+## 9.1 Definition of Sample Size Guidelines
+
+```{r}
+#' Derive sample size guidelines from simulation results
+#'
+#' @param n Numeric vector of tested sample sizes.
+#' @param kd Numeric vector of estimated Kolmogorov distances.
+#' @param status Character vector of DKW-based accuracy classifications.
+#' @param threshold Numeric scalar specifying the accuracy threshold.
+#'
+#' @return A tibble containing the empirical minimum, DKW-supported
+#'   minimum, and stable DKW-supported minimum sample sizes.
+#'   A guideline is NA if no tested sample size satisfies its criterion.
+derive_sample_size_guidelines <- function(n, kd, status, threshold) {
+  stopifnot(
+    is.numeric(n),
+    length(n) > 0L,
+    all(is.finite(n)),
+    all(n > 0),
+    all(n == floor(n)),
+    !anyDuplicated(n),
+    is.numeric(kd),
+    length(kd) == length(n),
+    all(is.finite(kd)),
+    all(kd >= 0 & kd <= 1),
+    is.character(status),
+    length(status) == length(n),
+    all(status %in% c("Pass", "Fail", "Uncertain")),
+    is.numeric(threshold),
+    length(threshold) == 1L,
+    is.finite(threshold),
+    threshold > 0,
+    threshold < 1,
+    all(status != "Pass" | kd <= threshold),
+    all(status != "Fail" | kd > threshold)
+  )
+
+  ord <- order(n)
+
+  n <- n[ord]
+  kd <- kd[ord]
+  status <- status[ord]
+
+  empirical_pass <- kd <= threshold
+  dkw_pass <- status == "Pass"
+
+  stable_pass <- rev(
+    dplyr::cumall(rev(dkw_pass))
+  )
+
+  empirical_min_n <- n[match(TRUE, empirical_pass)]
+  dkw_min_n <- n[match(TRUE, dkw_pass)]
+  stable_min_n <- n[match(TRUE, stable_pass)]
+
+  tibble::tibble(
+    empirical_min_n = empirical_min_n,
+    dkw_min_n = dkw_min_n,
+    stable_min_n = stable_min_n
+  )
+}
+
+guideline_test_1 <- derive_sample_size_guidelines(
+  n = c(5, 10, 20, 30, 50, 100, 200),
+  kd = c(0.060, 0.018, 0.010, 0.025, 0.012, 0.009, 0.005),
+  status = c(
+    "Fail",
+    "Uncertain",
+    "Pass",
+    "Uncertain",
+    "Pass",
+    "Pass",
+    "Pass"
+  ),
+  threshold = 0.02
+)
+
+guideline_test_2 <- derive_sample_size_guidelines(
+  n = c(5, 10, 20),
+  kd = c(0.010, 0.009, 0.005),
+  status = c("Pass", "Pass", "Pass"),
+  threshold = 0.02
+)
+
+guideline_test_3 <- derive_sample_size_guidelines(
+  n = c(5, 10, 20),
+  kd = c(0.060, 0.040, 0.030),
+  status = c("Fail", "Fail", "Fail"),
+  threshold = 0.02
+)
+
+guideline_test_4 <- derive_sample_size_guidelines(
+  n = c(5, 10, 20),
+  kd = c(0.030, 0.018, 0.017),
+  status = c("Fail", "Uncertain", "Uncertain"),
+  threshold = 0.02
+)
+
+guideline_test_5 <- derive_sample_size_guidelines(
+  n = c(5, 10, 20),
+  kd = c(0.030, 0.010, 0.018),
+  status = c("Fail", "Pass", "Uncertain"),
+  threshold = 0.02
+)
+
+guideline_test_6 <- derive_sample_size_guidelines(
+  n = c(200, 20, 5, 100, 30, 10, 50),
+  kd = c(0.005, 0.010, 0.060, 0.009, 0.025, 0.018, 0.012),
+  status = c(
+    "Pass",
+    "Pass",
+    "Fail",
+    "Pass",
+    "Uncertain",
+    "Uncertain",
+    "Pass"
+  ),
+  threshold = 0.02
+)
+
+stopifnot(
+  guideline_test_1$empirical_min_n == 10,
+  guideline_test_1$dkw_min_n == 20,
+  guideline_test_1$stable_min_n == 50,
+
+  guideline_test_2$empirical_min_n == 5,
+  guideline_test_2$dkw_min_n == 5,
+  guideline_test_2$stable_min_n == 5,
+
+  all(is.na(guideline_test_3)),
+
+  guideline_test_4$empirical_min_n == 10,
+  is.na(guideline_test_4$dkw_min_n),
+  is.na(guideline_test_4$stable_min_n),
+
+  guideline_test_5$empirical_min_n == 10,
+  guideline_test_5$dkw_min_n == 10,
+  is.na(guideline_test_5$stable_min_n),
+
+  identical(
+    guideline_test_1,
+    guideline_test_6
+  )
+)
+
+guideline_definition_checks <- bind_rows(
+  list(
+    "Nonmonotonic classifications" = guideline_test_1,
+    "All scenarios pass" = guideline_test_2,
+    "All scenarios fail" = guideline_test_3,
+    "Empirical pass only" = guideline_test_4,
+    "No stable DKW-supported minimum" = guideline_test_5,
+    "Unsorted sample sizes" = guideline_test_6
+  ),
+  .id = "test_case"
+)
+
+print(
+  guideline_definition_checks,
+  n = Inf,
+  width = Inf
+)
+
+cat("Empirical minimum sample size checks passed.\n")
+cat("DKW-supported minimum sample size checks passed.\n")
+cat("Stable DKW-supported sample size checks passed.\n")
+cat("Missing guideline handling checks passed.\n")
+cat("Sample size ordering checks passed.\n")
+cat("All sample size guideline definition checks passed.\n")
+```
+
+## 9.2 Construction of Sample Size Guidelines
+
+```{r}
+guideline_results <- vector(
+  "list", length(accuracy_thresholds)
+)
+
+for (i in seq_along(accuracy_thresholds)) {
+  threshold <- accuracy_thresholds[i]
+  status_column <- paste0("status_", threshold)
+
+  guideline_results[[i]] <- final_summary |>
+    group_by(distribution_id, family, setting) |>
+    group_modify(
+      ~ bind_cols(
+        tibble::tibble(
+          n_tested = nrow(.x),
+          minimum_tested_n = min(.x$n),
+          maximum_tested_n = max(.x$n)
+        ),
+        derive_sample_size_guidelines(
+          n = .x$n,
+          kd = .x$kd,
+          status = .x[[status_column]],
+          threshold = threshold
+        )
+      )
+    ) |>
+    ungroup() |>
+    mutate(threshold = threshold)
+}
+
+sample_size_guidelines <- bind_rows(
+  guideline_results
+) |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    threshold,
+    n_tested,
+    minimum_tested_n,
+    maximum_tested_n,
+    empirical_min_n,
+    dkw_min_n,
+    stable_min_n
+  ) |>
+  arrange(
+    distribution_id,
+    desc(threshold)
+  )
+
+expected_guideline_grid <- tidyr::expand_grid(
+  distribution_id = distribution_grid$distribution_id,
+  threshold = accuracy_thresholds
+)
+
+stopifnot(
+  nrow(sample_size_guidelines) ==
+    nrow(distribution_grid) * length(accuracy_thresholds),
+  n_distinct(sample_size_guidelines$distribution_id) ==
+    nrow(distribution_grid),
+  n_distinct(sample_size_guidelines$family) ==
+    n_distinct(distribution_grid$family),
+  !anyDuplicated(
+    sample_size_guidelines[c("distribution_id", "threshold")]
+  ),
+  nrow(
+    anti_join(
+      expected_guideline_grid,
+      sample_size_guidelines,
+      by = c("distribution_id", "threshold")
+    )
+  ) == 0L,
+  sum(sample_size_guidelines$n_tested) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  all(
+    sample_size_guidelines$minimum_tested_n <=
+      sample_size_guidelines$maximum_tested_n
+  )
+)
+
+print(
+  sample_size_guidelines,
+  n = Inf,
+  width = Inf
+)
+
+guideline_availability_summary <- sample_size_guidelines |>
+  group_by(threshold) |>
+  summarise(
+    total_settings = n(),
+    empirical_available = sum(!is.na(empirical_min_n)),
+    dkw_available = sum(!is.na(dkw_min_n)),
+    stable_available = sum(!is.na(stable_min_n)),
+    empirical_unavailable = sum(is.na(empirical_min_n)),
+    dkw_unavailable = sum(is.na(dkw_min_n)),
+    stable_unavailable = sum(is.na(stable_min_n)),
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+print(
+  guideline_availability_summary,
+  n = Inf,
+  width = Inf
+)
+
+guideline_construction_summary <- tibble::tibble(
+  distribution_families =
+    n_distinct(sample_size_guidelines$family),
+  distribution_settings =
+    n_distinct(sample_size_guidelines$distribution_id),
+  accuracy_thresholds =
+    n_distinct(sample_size_guidelines$threshold),
+  simulation_scenarios =
+    nrow(final_summary),
+  guideline_groups =
+    nrow(sample_size_guidelines),
+  guideline_entries =
+    nrow(sample_size_guidelines) * 3L,
+  available_guideline_entries =
+    sum(!is.na(sample_size_guidelines$empirical_min_n)) +
+    sum(!is.na(sample_size_guidelines$dkw_min_n)) +
+    sum(!is.na(sample_size_guidelines$stable_min_n)),
+  unavailable_guideline_entries =
+    sum(is.na(sample_size_guidelines$empirical_min_n)) +
+    sum(is.na(sample_size_guidelines$dkw_min_n)) +
+    sum(is.na(sample_size_guidelines$stable_min_n))
+)
+
+stopifnot(
+  guideline_construction_summary$available_guideline_entries +
+    guideline_construction_summary$unavailable_guideline_entries ==
+      guideline_construction_summary$guideline_entries
+)
+
+print(
+  guideline_construction_summary,
+  width = Inf
+)
+
+cat("Sample size guideline grid completeness checks passed.\n")
+cat("Distribution setting and threshold uniqueness checks passed.\n")
+cat("Simulation scenario accounting checks passed.\n")
+cat("Guideline entry accounting checks passed.\n")
+cat("All sample size guidelines successfully constructed.\n")
+```
+
+## 9.3 Sample Size Guidelines Validation
+
+```{r}
+guideline_min_columns <- c(
+  "empirical_min_n",
+  "dkw_min_n",
+  "stable_min_n"
+)
+
+expected_guideline_grid <- tidyr::expand_grid(
+  distribution_id = distribution_grid$distribution_id,
+  threshold = accuracy_thresholds
+)
+
+actual_guideline_grid <- sample_size_guidelines |>
+  select(distribution_id, threshold)
+
+stopifnot(
+  nrow(actual_guideline_grid) ==
+    nrow(expected_guideline_grid),
+  nrow(distinct(actual_guideline_grid)) ==
+    nrow(actual_guideline_grid),
+  nrow(
+    anti_join(
+      expected_guideline_grid,
+      actual_guideline_grid,
+      by = c("distribution_id", "threshold")
+    )
+  ) == 0L,
+  nrow(
+    anti_join(
+      actual_guideline_grid,
+      expected_guideline_grid,
+      by = c("distribution_id", "threshold")
+    )
+  ) == 0L
+)
+
+cat("Sample size guideline grid completeness checks passed.\n")
+
+guideline_validation_results <- vector(
+  "list", nrow(sample_size_guidelines)
+)
+
+for (i in seq_len(nrow(sample_size_guidelines))) {
+
+  guideline <- sample_size_guidelines[i, ]
+
+  id <- guideline$distribution_id
+  threshold <- guideline$threshold
+
+  scenario_results <- final_summary |>
+    filter(distribution_id == id) |>
+    arrange(n)
+
+  scenario_n <- scenario_results$n
+
+  stopifnot(
+    length(scenario_n) > 0L,
+    !anyDuplicated(scenario_n),
+    all(is.finite(scenario_n)),
+    all(is.finite(scenario_results$kd)),
+    all(is.finite(scenario_results$dkw_upper))
+  )
+
+  empirical_pass <-
+    scenario_results$kd <= threshold
+
+  dkw_pass <-
+    scenario_results$dkw_upper <= threshold
+
+  expected_empirical_min <- if (any(empirical_pass)) {
+    min(scenario_n[empirical_pass])
+  } else {
+    NA_real_
+  }
+
+  expected_dkw_min <- if (any(dkw_pass)) {
+    min(scenario_n[dkw_pass])
+  } else {
+    NA_real_
+  }
+
+  last_nonpass_n <- if (any(!dkw_pass)) {
+    max(scenario_n[!dkw_pass])
+  } else {
+    -Inf
+  }
+
+  stable_candidates <- scenario_n[
+    scenario_n > last_nonpass_n
+  ]
+
+  expected_stable_min <- if (
+    length(stable_candidates) > 0L
+  ) {
+    min(stable_candidates)
+  } else {
+    NA_real_
+  }
+
+  status_column <- paste0("status_", threshold)
+
+  reported_minima <- c(
+    guideline$empirical_min_n,
+    guideline$dkw_min_n,
+    guideline$stable_min_n
+  )
+
+  ordered_minima <- ifelse(
+    is.na(reported_minima),
+    Inf,
+    reported_minima
+  )
+
+  guideline_validation_results[[i]] <- tibble::tibble(
+    distribution_id = id,
+    family = guideline$family,
+    setting = guideline$setting,
+    threshold = threshold,
+
+    scenario_consistency_valid =
+      all(scenario_results$family == guideline$family) &&
+      all(scenario_results$setting == guideline$setting) &&
+      guideline$n_tested == length(scenario_n) &&
+      guideline$minimum_tested_n == min(scenario_n) &&
+      guideline$maximum_tested_n == max(scenario_n),
+
+    classification_consistency_valid =
+      identical(
+        scenario_results[[status_column]] == "Pass",
+        dkw_pass
+      ),
+
+    empirical_min_valid = isTRUE(all.equal(
+      guideline$empirical_min_n,
+      expected_empirical_min,
+      tolerance = 0
+    )),
+
+    dkw_min_valid = isTRUE(all.equal(
+      guideline$dkw_min_n,
+      expected_dkw_min,
+      tolerance = 0
+    )),
+
+    stable_min_valid = isTRUE(all.equal(
+      guideline$stable_min_n,
+      expected_stable_min,
+      tolerance = 0
+    )),
+
+    tested_sample_size_valid = all(
+      is.na(reported_minima) |
+        reported_minima %in% scenario_n
+    ),
+
+    within_threshold_order_valid =
+      ordered_minima[1] <= ordered_minima[2] &&
+      ordered_minima[2] <= ordered_minima[3]
+  )
+}
+
+guideline_validation_details <- bind_rows(
+  guideline_validation_results
+)
+
+stopifnot(
+  nrow(guideline_validation_details) ==
+    nrow(sample_size_guidelines),
+  all(
+    as.matrix(
+      guideline_validation_details |>
+        select(ends_with("_valid"))
+    )
+  )
+)
+
+cat("Guideline scenario consistency checks passed.\n")
+cat("Guideline classification consistency checks passed.\n")
+cat("Empirical minimum sample size validation passed.\n")
+cat("DKW-supported minimum sample size validation passed.\n")
+cat("Stable DKW-supported minimum sample size validation passed.\n")
+cat("Tested sample size membership checks passed.\n")
+cat("Within-threshold guideline ordering checks passed.\n")
+
+guideline_threshold_validation <- sample_size_guidelines |>
+  arrange(distribution_id, threshold) |>
+  group_by(distribution_id, family, setting) |>
+  summarise(
+    empirical_threshold_valid =
+      first(coalesce(empirical_min_n, Inf)) >=
+      last(coalesce(empirical_min_n, Inf)),
+
+    dkw_threshold_valid =
+      first(coalesce(dkw_min_n, Inf)) >=
+      last(coalesce(dkw_min_n, Inf)),
+
+    stable_threshold_valid =
+      first(coalesce(stable_min_n, Inf)) >=
+      last(coalesce(stable_min_n, Inf)),
+
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(guideline_threshold_validation) ==
+    nrow(distribution_grid),
+  all(
+    as.matrix(
+      guideline_threshold_validation |>
+        select(ends_with("_valid"))
+    )
+  )
+)
+
+cat("Cross-threshold guideline ordering checks passed.\n")
+
+guideline_minimum_matrix <- as.matrix(
+  sample_size_guidelines |>
+    select(all_of(guideline_min_columns))
+)
+
+stopifnot(
+  length(guideline_minimum_matrix) ==
+    guideline_construction_summary$guideline_entries,
+  sum(!is.na(guideline_minimum_matrix)) ==
+    guideline_construction_summary$available_guideline_entries,
+  sum(is.na(guideline_minimum_matrix)) ==
+    guideline_construction_summary$unavailable_guideline_entries
+)
+
+cat("Guideline availability consistency checks passed.\n")
+
+guideline_comparison_summary <- sample_size_guidelines |>
+  group_by(threshold) |>
+  summarise(
+    total_settings = n(),
+
+    empirical_dkw_comparable = sum(
+      !is.na(empirical_min_n) & !is.na(dkw_min_n)
+    ),
+
+    empirical_dkw_equal = sum(
+      empirical_min_n == dkw_min_n,
+      na.rm = TRUE
+    ),
+
+    dkw_larger_than_empirical = sum(
+      dkw_min_n > empirical_min_n,
+      na.rm = TRUE
+    ),
+
+    dkw_stable_comparable = sum(
+      !is.na(dkw_min_n) & !is.na(stable_min_n)
+    ),
+
+    dkw_stable_equal = sum(
+      dkw_min_n == stable_min_n,
+      na.rm = TRUE
+    ),
+
+    stable_larger_than_dkw = sum(
+      stable_min_n > dkw_min_n,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  all(
+    guideline_comparison_summary$empirical_dkw_equal +
+      guideline_comparison_summary$dkw_larger_than_empirical ==
+      guideline_comparison_summary$empirical_dkw_comparable
+  ),
+  all(
+    guideline_comparison_summary$dkw_stable_equal +
+      guideline_comparison_summary$stable_larger_than_dkw ==
+      guideline_comparison_summary$dkw_stable_comparable
+  )
+)
+
+print(
+  guideline_comparison_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Guideline comparison consistency checks passed.\n")
+
+guideline_validation_summary <- tibble::tibble(
+  validation = c(
+    "Guideline grid completeness",
+    "Scenario consistency",
+    "Accuracy classification consistency",
+    "Empirical minimum sample size",
+    "DKW-supported minimum sample size",
+    "Stable DKW-supported minimum sample size",
+    "Tested sample size membership",
+    "Within-threshold guideline ordering",
+    "Cross-threshold guideline ordering",
+    "Guideline availability consistency",
+    "Guideline comparison consistency"
+  ),
+  result = rep("Passed", 11L)
+)
+
+print(
+  guideline_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+c(
+  validated_guideline_groups =
+    nrow(guideline_validation_details),
+  validated_distribution_settings =
+    nrow(guideline_threshold_validation),
+  validated_guideline_entries =
+    length(guideline_minimum_matrix),
+  passed_validation_checks =
+    nrow(guideline_validation_summary)
+)
+
+cat("All sample size guideline validation checks passed.\n")
+```
+
+## 9.4 Saving Sample Size Guidelines
+
+```{r}
+guideline_checkpoint <- list(
+  configuration = main_checkpoint$configuration,
+  distribution_grid = distribution_grid,
+  final_simulation_checkpoint_file = final_checkpoint_file,
+  final_simulation_summary_file = final_summary_file,
+  definition_checks = guideline_definition_checks,
+  guidelines = sample_size_guidelines,
+  availability_summary = guideline_availability_summary,
+  construction_summary = guideline_construction_summary,
+  validation_details = guideline_validation_details,
+  threshold_validation = guideline_threshold_validation,
+  comparison_summary = guideline_comparison_summary,
+  validation_summary = guideline_validation_summary,
+  cumulative_simulation_summary = cumulative_simulation_summary
+)
+
+guideline_checkpoint_file <- file.path(
+  "results", "raw", "sample_size_guidelines.rds"
+)
+
+guideline_summary_file <- file.path(
+  "results", "summary", "sample_size_guidelines.csv"
+)
+
+guideline_comparison_file <- file.path(
+  "results", "summary", "guideline_comparison_summary.csv"
+)
+
+guideline_validation_file <- file.path(
+  "results", "summary", "guideline_validation_summary.csv"
+)
+
+saveRDS(
+  guideline_checkpoint,
+  guideline_checkpoint_file
+)
+
+write.csv(
+  sample_size_guidelines,
+  guideline_summary_file,
+  row.names = FALSE
+)
+
+write.csv(
+  guideline_comparison_summary,
+  guideline_comparison_file,
+  row.names = FALSE
+)
+
+write.csv(
+  guideline_validation_summary,
+  guideline_validation_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(guideline_checkpoint_file),
+  file.exists(guideline_summary_file),
+  file.exists(guideline_comparison_file),
+  file.exists(guideline_validation_file)
+)
+
+guideline_checkpoint_reloaded <- readRDS(
+  guideline_checkpoint_file
+)
+
+guideline_summary_reloaded <- read.csv(
+  guideline_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+guideline_comparison_reloaded <- read.csv(
+  guideline_comparison_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+guideline_validation_reloaded <- read.csv(
+  guideline_validation_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(
+    guideline_checkpoint,
+    guideline_checkpoint_reloaded
+  ),
+  identical(
+    dim(guideline_summary_reloaded),
+    dim(sample_size_guidelines)
+  ),
+  identical(
+    names(guideline_summary_reloaded),
+    names(sample_size_guidelines)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(sample_size_guidelines),
+    guideline_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(guideline_comparison_reloaded),
+    dim(guideline_comparison_summary)
+  ),
+  identical(
+    names(guideline_comparison_reloaded),
+    names(guideline_comparison_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(guideline_comparison_summary),
+    guideline_comparison_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(guideline_validation_reloaded),
+    dim(guideline_validation_summary)
+  ),
+  identical(
+    names(guideline_validation_reloaded),
+    names(guideline_validation_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(guideline_validation_summary),
+    guideline_validation_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+reloaded_guideline_minimum_matrix <-
+  guideline_summary_reloaded |>
+  select(
+    empirical_min_n,
+    dkw_min_n,
+    stable_min_n
+  ) |>
+  as.matrix()
+
+stopifnot(
+  isTRUE(all.equal(
+    as.data.frame(guideline_checkpoint_reloaded$guidelines),
+    guideline_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  isTRUE(all.equal(
+    as.data.frame(guideline_checkpoint_reloaded$comparison_summary),
+    guideline_comparison_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  isTRUE(all.equal(
+    as.data.frame(guideline_checkpoint_reloaded$validation_summary),
+    guideline_validation_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  nrow(guideline_summary_reloaded) ==
+    guideline_construction_summary$guideline_groups,
+  n_distinct(guideline_summary_reloaded$distribution_id) ==
+    guideline_construction_summary$distribution_settings,
+  n_distinct(guideline_summary_reloaded$family) ==
+    guideline_construction_summary$distribution_families,
+  n_distinct(guideline_summary_reloaded$threshold) ==
+    guideline_construction_summary$accuracy_thresholds,
+  n_distinct(
+    guideline_summary_reloaded$distribution_id,
+    guideline_summary_reloaded$threshold
+  ) == nrow(guideline_summary_reloaded),
+  setequal(
+    guideline_summary_reloaded$threshold,
+    accuracy_thresholds
+  ),
+  sum(guideline_summary_reloaded$n_tested) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  length(reloaded_guideline_minimum_matrix) ==
+    guideline_construction_summary$guideline_entries,
+  sum(!is.na(reloaded_guideline_minimum_matrix)) ==
+    guideline_construction_summary$available_guideline_entries,
+  sum(is.na(reloaded_guideline_minimum_matrix)) ==
+    guideline_construction_summary$unavailable_guideline_entries,
+  nrow(guideline_validation_reloaded) == 11L,
+  all(guideline_validation_reloaded$result == "Passed"),
+  identical(
+    guideline_checkpoint_reloaded$cumulative_simulation_summary,
+    cumulative_simulation_summary
+  )
+)
+
+rm(guideline_checkpoint_reloaded)
+
+guideline_saved_files <- tibble::tibble(
+  file = c(
+    guideline_checkpoint_file,
+    guideline_summary_file,
+    guideline_comparison_file,
+    guideline_validation_file
+  ),
+  size_mb = file.info(
+    c(
+      guideline_checkpoint_file,
+      guideline_summary_file,
+      guideline_comparison_file,
+      guideline_validation_file
+    )
+  )$size / 1024^2
+)
+
+print(guideline_saved_files, width = Inf)
+
+print(
+  guideline_construction_summary,
+  width = Inf
+)
+
+cat("Sample size guideline checkpoint successfully saved.\n")
+cat("Sample size guidelines successfully saved.\n")
+cat("Guideline comparison summary successfully saved.\n")
+cat("Guideline validation summary successfully saved.\n")
+cat("Checkpoint reloading validation passed.\n")
+cat("CSV reloading validation passed.\n")
+cat("Sample size guideline consistency checks passed.\n")
+cat("All sample size guidelines successfully saved and validated.\n")
+```
+
+
+
+
+
+
+
+
+
 
 
 
