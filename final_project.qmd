@@ -1795,13 +1795,598 @@ cat("All main simulation results successfully saved and validated.\n")
 
 
 
+# 6. Targeted Refinement
 
+## 6.1 Identification of Refinement Scenarios
 
+```{r}
+refinement_candidates <- main_summary |>
+  filter(any_uncertain)
 
+refinement_ids <- refinement_candidates$scenario_id
 
+refinement_grid <- initial_grid |>
+  filter(scenario_id %in% refinement_ids)
 
+stopifnot(
+  nrow(refinement_grid) == sum(main_summary$any_uncertain),
+  n_distinct(refinement_grid$scenario_id) == nrow(refinement_grid),
+  identical(refinement_grid$scenario_id, refinement_ids),
+  all(refinement_ids %in% names(main_draws)),
+  all(refinement_ids %in% names(refinement_seeds)),
+  all(lengths(main_draws[refinement_ids]) == B_main),
+  all(lengths(refinement_seeds[refinement_ids]) == 7L),
+  B_additional == B_refined - B_main
+)
 
+refinement_family_summary <- main_summary |>
+  group_by(family) |>
+  summarise(
+    total_scenarios = n(),
+    refinement_scenarios = sum(any_uncertain),
+    unchanged_scenarios = sum(!any_uncertain),
+    refinement_rate = mean(any_uncertain),
+    .groups = "drop"
+  )
 
+print(refinement_family_summary, n = Inf, width = Inf)
+
+refinement_status_summary <- refinement_candidates |>
+  count(
+    status_0.05,
+    status_0.02,
+    name = "n_scenarios"
+  )
+
+print(refinement_status_summary, n = Inf, width = Inf)
+
+refinement_plan <- tibble::tibble(
+  total_scenarios = nrow(main_summary),
+  refinement_scenarios = nrow(refinement_grid),
+  unchanged_scenarios = nrow(main_summary) - nrow(refinement_grid),
+  initial_replications = sum(main_summary$B),
+  additional_replications = nrow(refinement_grid) * B_additional,
+  planned_total_replications = sum(main_summary$B) +
+    nrow(refinement_grid) * B_additional
+)
+
+print(refinement_plan, width = Inf)
+
+cat("All refinement scenario identification checks passed.\n")
+```
+
+## 6.2 Targeted Monte Carlo Refinement
+
+```{r}
+refined_draws <- main_draws
+
+refinement_results <- vector(
+  "list", nrow(refinement_grid)
+)
+
+refinement_rng_before <- .Random.seed
+
+refinement_runtime <- system.time({
+
+  for (i in seq_len(nrow(refinement_grid))) {
+
+    scenario <- refinement_grid[i, ]
+    id <- scenario$scenario_id
+
+    stopifnot(
+      !identical(
+        main_seeds[[id]],
+        refinement_seeds[[id]]
+      )
+    )
+
+    z_additional <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_additional,
+      seed = refinement_seeds[[id]]
+    )
+
+    z_refined <- c(
+      main_draws[[id]],
+      z_additional
+    )
+
+    stopifnot(
+      length(z_additional) == B_additional,
+      length(z_refined) == B_refined,
+      all(is.finite(z_refined)),
+      identical(
+        z_refined[seq_len(B_main)],
+        main_draws[[id]]
+      )
+    )
+
+    refined_draws[[id]] <- z_refined
+
+    refinement_results[[i]] <- evaluate_scenario(
+      scenario = scenario,
+      z = z_refined,
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+
+    if (i %% 10L == 0L || i == nrow(refinement_grid)) {
+      cat(sprintf(
+        "Refined %d/%d scenarios (%.1f%%).\n",
+        i,
+        nrow(refinement_grid),
+        100 * i / nrow(refinement_grid)
+      ))
+    }
+  }
+
+  refined_summary <- bind_rows(
+    main_summary |>
+      filter(!any_uncertain),
+    bind_rows(refinement_results)
+  ) |>
+    arrange(
+      match(scenario_id, initial_grid$scenario_id)
+    ) |>
+    mutate(
+      was_refined = scenario_id %in% refinement_ids
+    )
+})
+
+stopifnot(
+  length(refined_draws) == nrow(initial_grid),
+  identical(
+    names(refined_draws),
+    initial_grid$scenario_id
+  ),
+  nrow(refined_summary) == nrow(initial_grid),
+  n_distinct(refined_summary$scenario_id) == nrow(initial_grid),
+  identical(
+    refined_summary$scenario_id,
+    initial_grid$scenario_id
+  ),
+  sum(refined_summary$was_refined) == nrow(refinement_grid),
+  all(
+    refined_summary$B ==
+      ifelse(
+        refined_summary$was_refined,
+        B_refined,
+        B_main
+      )
+  ),
+  all(
+    unname(lengths(refined_draws)) ==
+      refined_summary$B
+  ),
+  sum(refined_summary$B) ==
+    refinement_plan$planned_total_replications,
+  identical(
+    .Random.seed,
+    refinement_rng_before
+  )
+)
+
+refinement_runtime
+
+dim(refined_summary)
+
+c(
+  total_scenarios = nrow(refined_summary),
+  refined_scenarios = sum(refined_summary$was_refined),
+  unchanged_scenarios = sum(!refined_summary$was_refined),
+  total_replications = sum(refined_summary$B),
+  remaining_uncertain_scenarios = sum(refined_summary$any_uncertain)
+)
+
+refined_summary |>
+  count(
+    was_refined,
+    B,
+    name = "n_scenarios"
+  )
+
+cat("All targeted Monte Carlo refinements completed successfully.\n")
+```
+
+## 6.3 Refinement Results Validation
+
+```{r}
+unchanged_ids <- main_summary$scenario_id[
+  !main_summary$any_uncertain
+]
+
+initial_draws_preserved <- vapply(
+  names(main_draws),
+  function(id) {
+    identical(
+      refined_draws[[id]][seq_len(B_main)],
+      main_draws[[id]]
+    )
+  },
+  logical(1)
+)
+
+stopifnot(
+  ncol(refined_summary) == ncol(main_summary) + 1L,
+  identical(
+    refined_summary$scenario_id,
+    main_summary$scenario_id
+  ),
+  identical(
+    refined_summary$was_refined,
+    main_summary$any_uncertain
+  ),
+  all(initial_draws_preserved),
+  identical(
+    refined_draws[unchanged_ids],
+    main_draws[unchanged_ids]
+  ),
+  isTRUE(all.equal(
+    refined_summary |>
+      filter(!was_refined) |>
+      select(-was_refined),
+    main_summary |>
+      filter(!any_uncertain)
+  )),
+  all(is.finite(
+    unlist(refined_draws, use.names = FALSE)
+  ))
+)
+
+cat("Initial replication preservation checks passed.\n")
+cat("Unchanged scenario consistency checks passed.\n")
+
+recalculated_refined_results <- vector(
+  "list", nrow(initial_grid)
+)
+
+for (i in seq_len(nrow(initial_grid))) {
+
+  scenario <- initial_grid[i, ]
+  id <- scenario$scenario_id
+
+  recalculated_refined_results[[i]] <- evaluate_scenario(
+    scenario = scenario,
+    z = refined_draws[[id]],
+    confidence_level = confidence_level,
+    alpha = alpha_stage,
+    thresholds = accuracy_thresholds
+  )
+}
+
+recalculated_refined_summary <- bind_rows(
+  recalculated_refined_results
+)
+
+stopifnot(
+  isTRUE(all.equal(
+    recalculated_refined_summary,
+    refined_summary |> select(-was_refined),
+    tolerance = 1e-12
+  )),
+  all(is.finite(
+    as.matrix(
+      refined_summary |>
+        select(all_of(metric_columns))
+    )
+  )),
+  all(refined_summary$kd >= 0),
+  all(refined_summary$kd <= 1),
+  all(refined_summary$coverage >= 0),
+  all(refined_summary$coverage <= 1),
+  all(abs(
+    refined_summary$coverage +
+      refined_summary$lower_noncoverage +
+      refined_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  all(abs(
+    refined_summary$coverage_error -
+      (refined_summary$coverage - confidence_level)
+  ) < 1e-12)
+)
+
+cat("Refined evaluation metric consistency checks passed.\n")
+
+refined_expected_epsilon <- sqrt(
+  log(2 / alpha_stage) / (2 * refined_summary$B)
+)
+
+stopifnot(
+  all(abs(
+    refined_summary$dkw_epsilon -
+      refined_expected_epsilon
+  ) < 1e-12),
+  all(abs(
+    refined_summary$dkw_lower -
+      pmax(0, refined_summary$kd - refined_expected_epsilon)
+  ) < 1e-12),
+  all(abs(
+    refined_summary$dkw_upper -
+      pmin(1, refined_summary$kd + refined_expected_epsilon)
+  ) < 1e-12),
+  all(
+    refined_summary$dkw_epsilon[refined_summary$was_refined] <
+      main_summary$dkw_epsilon[refined_summary$was_refined]
+  )
+)
+
+cat("Refined DKW confidence bound checks passed.\n")
+
+for (threshold in accuracy_thresholds) {
+
+  status_column <- paste0("status_", threshold)
+
+  expected_status <- ifelse(
+    refined_summary$dkw_upper <= threshold,
+    "Pass",
+    ifelse(
+      refined_summary$dkw_lower > threshold,
+      "Fail",
+      "Uncertain"
+    )
+  )
+
+  stopifnot(
+    identical(
+      refined_summary[[status_column]],
+      expected_status
+    )
+  )
+}
+
+stopifnot(
+  all(
+    refined_summary$any_uncertain ==
+      (rowSums(
+        refined_summary[status_columns] == "Uncertain"
+      ) > 0)
+  )
+)
+
+cat("Refined accuracy classification checks passed.\n")
+
+refinement_comparison <- main_summary |>
+  select(
+    scenario_id, distribution_id, family, setting, n,
+    B_initial = B,
+    kd_initial = kd,
+    uncertain_initial = any_uncertain,
+    initial_status_0.05 = status_0.05,
+    initial_status_0.02 = status_0.02
+  ) |>
+  left_join(
+    refined_summary |>
+      select(
+        scenario_id,
+        B_final = B,
+        kd_final = kd,
+        uncertain_final = any_uncertain,
+        final_status_0.05 = status_0.05,
+        final_status_0.02 = status_0.02,
+        was_refined
+      ),
+    by = "scenario_id"
+  )
+
+refinement_effect_summary <- refinement_comparison |>
+  summarise(
+    total_scenarios = n(),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    resolution_rate = resolved_scenarios / initial_uncertain,
+    initial_uncertain_rate = mean(uncertain_initial),
+    final_uncertain_rate = mean(uncertain_final)
+  )
+
+print(refinement_effect_summary, width = Inf)
+
+refined_family_summary <- refinement_comparison |>
+  group_by(family) |>
+  summarise(
+    total_scenarios = n(),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    resolution_rate = resolved_scenarios / initial_uncertain,
+    .groups = "drop"
+  )
+
+print(refined_family_summary, n = Inf, width = Inf)
+
+refined_status_summary <- refined_summary |>
+  select(all_of(status_columns)) |>
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  count(threshold, status, name = "n_scenarios")
+
+print(refined_status_summary, n = Inf, width = Inf)
+
+refinement_status_transitions <- bind_rows(
+  refinement_comparison |>
+    count(
+      initial_status = initial_status_0.05,
+      final_status = final_status_0.05,
+      name = "n_scenarios"
+    ) |>
+    mutate(threshold = 0.05),
+  refinement_comparison |>
+    count(
+      initial_status = initial_status_0.02,
+      final_status = final_status_0.02,
+      name = "n_scenarios"
+    ) |>
+    mutate(threshold = 0.02)
+) |>
+  select(threshold, everything())
+
+print(refinement_status_transitions, n = Inf, width = Inf)
+
+refined_normal_baseline_summary <- refined_summary |>
+  filter(family == "Normal") |>
+  select(
+    n, B, kd, coverage,
+    dkw_lower, dkw_upper,
+    status_0.05, status_0.02,
+    was_refined
+  )
+
+print(refined_normal_baseline_summary, n = Inf, width = Inf)
+
+cat("All refinement results validation checks passed.\n")
+```
+
+## 6.4 Saving Refinement Results
+
+```{r}
+refined_checkpoint <- list(
+  configuration = main_checkpoint$configuration,
+  scenario_grid = scenario_grid,
+  initial_grid = initial_grid,
+  refinement_grid = refinement_grid,
+  main_seeds = main_seeds,
+  refinement_seeds = refinement_seeds,
+  refinement_ids = refinement_ids,
+  draws = refined_draws,
+  summary = refined_summary,
+  refinement_plan = refinement_plan,
+  refinement_comparison = refinement_comparison,
+  refinement_effect_summary = refinement_effect_summary,
+  family_summary = refined_family_summary,
+  status_summary = refined_status_summary,
+  status_transitions = refinement_status_transitions,
+  normal_baseline_summary = refined_normal_baseline_summary,
+  main_runtime = main_runtime,
+  refinement_runtime = refinement_runtime
+)
+
+refined_checkpoint_file <- file.path(
+  "results", "raw", "refined_simulation.rds"
+)
+
+refined_summary_file <- file.path(
+  "results", "summary", "refined_simulation_summary.csv"
+)
+
+refinement_comparison_file <- file.path(
+  "results", "summary", "refinement_comparison.csv"
+)
+
+saveRDS(
+  refined_checkpoint,
+  refined_checkpoint_file
+)
+
+write.csv(
+  refined_summary,
+  refined_summary_file,
+  row.names = FALSE
+)
+
+write.csv(
+  refinement_comparison,
+  refinement_comparison_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(refined_checkpoint_file),
+  file.exists(refined_summary_file),
+  file.exists(refinement_comparison_file)
+)
+
+refined_checkpoint_reloaded <- readRDS(
+  refined_checkpoint_file
+)
+
+refined_summary_reloaded <- read.csv(
+  refined_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+refinement_comparison_reloaded <- read.csv(
+  refinement_comparison_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(
+    refined_checkpoint,
+    refined_checkpoint_reloaded
+  ),
+  identical(
+    dim(refined_summary_reloaded),
+    dim(refined_summary)
+  ),
+  identical(
+    names(refined_summary_reloaded),
+    names(refined_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(refined_summary),
+    refined_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(refinement_comparison_reloaded),
+    dim(refinement_comparison)
+  ),
+  identical(
+    names(refinement_comparison_reloaded),
+    names(refinement_comparison)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(refinement_comparison),
+    refinement_comparison_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  sum(refined_summary_reloaded$B) ==
+    refinement_plan$planned_total_replications,
+  sum(refined_summary_reloaded$was_refined) ==
+    nrow(refinement_grid),
+  sum(refined_summary_reloaded$any_uncertain) ==
+    refinement_effect_summary$final_uncertain
+)
+
+rm(refined_checkpoint_reloaded)
+
+refined_saved_files <- tibble::tibble(
+  file = c(
+    refined_checkpoint_file,
+    refined_summary_file,
+    refinement_comparison_file
+  ),
+  size_mb = file.info(
+    c(
+      refined_checkpoint_file,
+      refined_summary_file,
+      refinement_comparison_file
+    )
+  )$size / 1024^2
+)
+
+print(refined_saved_files, width = Inf)
+
+cat("Refined simulation checkpoint successfully saved.\n")
+cat("Refined simulation summary successfully saved.\n")
+cat("Refinement comparison successfully saved.\n")
+cat("Checkpoint reloading validation passed.\n")
+cat("CSV reloading validation passed.\n")
+cat("All refinement results successfully saved and validated.\n")
+```
 
 
 
