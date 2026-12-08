@@ -2390,6 +2390,1071 @@ cat("All refinement results successfully saved and validated.\n")
 
 
 
+# 7. Sample Size Extension
+
+## 7.1 Identification of Extension Scenarios
+
+```{r}
+max_initial_n <- max(n_initial)
+
+extension_decision_summary <- refined_summary |>
+  filter(n == max_initial_n) |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    dkw_lower,
+    dkw_upper,
+    status_0.05,
+    status_0.02
+  ) |>
+  mutate(
+    extension_required = (
+      status_0.05 != "Pass" |
+        status_0.02 != "Pass"
+    )
+  ) |>
+  arrange(distribution_id)
+
+stopifnot(
+  nrow(extension_decision_summary) == 19,
+  n_distinct(extension_decision_summary$distribution_id) == 19,
+  all(extension_decision_summary$n == max_initial_n),
+  all(
+    extension_decision_summary$extension_required ==
+      (extension_decision_summary$dkw_upper >
+         min(accuracy_thresholds))
+  )
+)
+
+print(extension_decision_summary, n = Inf, width = Inf)
+
+extension_candidates <- extension_decision_summary |>
+  filter(extension_required)
+
+extension_distribution_ids <-
+  extension_candidates$distribution_id
+
+selected_extension_grid <- extension_grid |>
+  filter(distribution_id %in% extension_distribution_ids)
+
+extension_ids <- selected_extension_grid$scenario_id
+
+stopifnot(
+  all(n_extension > max_initial_n),
+  nrow(selected_extension_grid) ==
+    length(extension_distribution_ids) * length(n_extension),
+  n_distinct(extension_ids) == nrow(selected_extension_grid),
+  setequal(
+    unique(selected_extension_grid$distribution_id),
+    extension_distribution_ids
+  ),
+  all(selected_extension_grid$n %in% n_extension),
+  !any(extension_ids %in% refined_summary$scenario_id),
+  all(extension_ids %in% names(main_seeds)),
+  all(extension_ids %in% names(refinement_seeds)),
+  all(lengths(main_seeds[extension_ids]) == 7L),
+  all(lengths(refinement_seeds[extension_ids]) == 7L)
+)
+
+print(extension_candidates, n = Inf, width = Inf)
+
+selected_extension_grid |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n
+  ) |>
+  print(n = Inf, width = Inf)
+
+extension_family_summary <- extension_decision_summary |>
+  group_by(family) |>
+  summarise(
+    total_settings = n(),
+    extension_settings = sum(extension_required),
+    unchanged_settings = sum(!extension_required),
+    extension_scenarios =
+      sum(extension_required) * length(n_extension),
+    .groups = "drop"
+  )
+
+print(extension_family_summary, n = Inf, width = Inf)
+
+extension_plan <- tibble::tibble(
+  total_distribution_settings =
+    nrow(extension_decision_summary),
+  extension_distribution_settings =
+    length(extension_distribution_ids),
+  unchanged_distribution_settings =
+    nrow(extension_decision_summary) -
+    length(extension_distribution_ids),
+  extension_sample_sizes = length(n_extension),
+  new_scenarios = nrow(selected_extension_grid),
+  planned_total_scenarios =
+    nrow(refined_summary) + nrow(selected_extension_grid),
+  initial_extension_replications =
+    nrow(selected_extension_grid) * B_main
+)
+
+print(extension_plan, width = Inf)
+
+cat("Extension decision rule validation passed.\n")
+cat("Extension scenario grid validation passed.\n")
+cat("Extension random seed availability checks passed.\n")
+cat("All extension scenario identification checks passed.\n")
+```
+
+## 7.2 Initial Monte Carlo Simulation for Extension Scenarios
+
+```{r}
+extension_initial_draws <- setNames(
+  vector("list", nrow(selected_extension_grid)),
+  selected_extension_grid$scenario_id
+)
+
+extension_initial_results <- vector(
+  "list", nrow(selected_extension_grid)
+)
+
+extension_initial_rng_before <- .Random.seed
+
+extension_initial_runtime <- system.time({
+
+  for (i in seq_len(nrow(selected_extension_grid))) {
+
+    scenario <- selected_extension_grid[i, ]
+    id <- scenario$scenario_id
+
+    z <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_main,
+      seed = main_seeds[[id]],
+      max_batch_values = 5e6
+    )
+
+    stopifnot(
+      length(z) == B_main,
+      all(is.finite(z))
+    )
+
+    extension_initial_draws[[id]] <- z
+
+    extension_initial_results[[i]] <- evaluate_scenario(
+      scenario = scenario,
+      z = z,
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+
+    cat(sprintf(
+      "Completed extension scenario %d/%d (%.1f%%): %s.\n",
+      i,
+      nrow(selected_extension_grid),
+      100 * i / nrow(selected_extension_grid),
+      id
+    ))
+  }
+
+  extension_initial_summary <- bind_rows(
+    extension_initial_results
+  )
+})
+
+stopifnot(
+  length(extension_initial_draws) ==
+    nrow(selected_extension_grid),
+  identical(
+    names(extension_initial_draws),
+    selected_extension_grid$scenario_id
+  ),
+  all(lengths(extension_initial_draws) == B_main),
+  nrow(extension_initial_summary) ==
+    nrow(selected_extension_grid),
+  ncol(extension_initial_summary) ==
+    ncol(main_summary),
+  identical(
+    names(extension_initial_summary),
+    names(main_summary)
+  ),
+  n_distinct(extension_initial_summary$scenario_id) ==
+    nrow(selected_extension_grid),
+  identical(
+    extension_initial_summary$scenario_id,
+    selected_extension_grid$scenario_id
+  ),
+  all(extension_initial_summary$B == B_main),
+  !any(
+    extension_initial_summary$scenario_id %in%
+      refined_summary$scenario_id
+  ),
+  sum(extension_initial_summary$B) ==
+    extension_plan$initial_extension_replications,
+  identical(
+    .Random.seed,
+    extension_initial_rng_before
+  )
+)
+
+extension_initial_runtime
+
+dim(extension_initial_summary)
+
+c(
+  extension_scenarios = nrow(extension_initial_summary),
+  extension_replications = sum(extension_initial_summary$B),
+  uncertain_extension_scenarios =
+    sum(extension_initial_summary$any_uncertain),
+  cumulative_scenarios =
+    nrow(refined_summary) + nrow(extension_initial_summary),
+  cumulative_replications =
+    sum(refined_summary$B) + sum(extension_initial_summary$B)
+)
+
+extension_initial_summary |>
+  select(
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    dkw_lower,
+    dkw_upper,
+    status_0.05,
+    status_0.02,
+    any_uncertain
+  ) |>
+  print(n = Inf, width = Inf)
+
+extension_initial_status_summary <- extension_initial_summary |>
+  select(all_of(status_columns)) |>
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  count(
+    threshold,
+    status,
+    name = "n_scenarios"
+  )
+
+print(
+  extension_initial_status_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Extension scenario completeness checks passed.\n")
+cat("Extension replication count checks passed.\n")
+cat("Extension scenario uniqueness checks passed.\n")
+cat("Global RNG state preservation check passed.\n")
+cat("All initial extension Monte Carlo simulations completed successfully.\n")
+```
+
+## 7.3 Targeted Refinement for Extension Scenarios
+
+```{r}
+extension_refinement_candidates <- extension_initial_summary |>
+  filter(any_uncertain)
+
+extension_refinement_ids <-
+  extension_refinement_candidates$scenario_id
+
+extension_refinement_grid <- selected_extension_grid |>
+  filter(scenario_id %in% extension_refinement_ids)
+
+stopifnot(
+  nrow(extension_refinement_grid) ==
+    sum(extension_initial_summary$any_uncertain),
+  identical(
+    extension_refinement_grid$scenario_id,
+    extension_refinement_ids
+  ),
+  all(
+    extension_refinement_ids %in%
+      names(extension_initial_draws)
+  ),
+  all(
+    extension_refinement_ids %in%
+      names(refinement_seeds)
+  ),
+  all(
+    lengths(
+      extension_initial_draws[extension_refinement_ids]
+    ) == B_main
+  ),
+  B_additional == B_refined - B_main
+)
+
+extension_refined_draws <- extension_initial_draws
+
+extension_refinement_results <- vector(
+  "list",
+  nrow(extension_refinement_grid)
+)
+
+extension_refinement_rng_before <- .Random.seed
+
+extension_refinement_runtime <- system.time({
+
+  for (i in seq_len(nrow(extension_refinement_grid))) {
+
+    scenario <- extension_refinement_grid[i, ]
+    id <- scenario$scenario_id
+
+    stopifnot(
+      !identical(
+        main_seeds[[id]],
+        refinement_seeds[[id]]
+      )
+    )
+
+    z_additional <- simulate_standardized_means(
+      scenario = scenario,
+      B = B_additional,
+      seed = refinement_seeds[[id]],
+      max_batch_values = 5e6
+    )
+
+    z_refined <- c(
+      extension_initial_draws[[id]],
+      z_additional
+    )
+
+    stopifnot(
+      length(z_additional) == B_additional,
+      length(z_refined) == B_refined,
+      all(is.finite(z_refined)),
+      identical(
+        z_refined[seq_len(B_main)],
+        extension_initial_draws[[id]]
+      )
+    )
+
+    extension_refined_draws[[id]] <- z_refined
+
+    extension_refinement_results[[i]] <- evaluate_scenario(
+      scenario = scenario,
+      z = z_refined,
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+
+    cat(sprintf(
+      "Refined extension scenario %d/%d (%.1f%%): %s.\n",
+      i,
+      nrow(extension_refinement_grid),
+      100 * i / nrow(extension_refinement_grid),
+      id
+    ))
+  }
+
+  extension_refined_summary <- bind_rows(
+    extension_initial_summary |>
+      filter(!any_uncertain),
+    bind_rows(extension_refinement_results)
+  ) |>
+    arrange(
+      match(
+        scenario_id,
+        selected_extension_grid$scenario_id
+      )
+    ) |>
+    mutate(
+      was_refined = scenario_id %in% extension_refinement_ids
+    )
+})
+
+stopifnot(
+  length(extension_refined_draws) ==
+    nrow(selected_extension_grid),
+  identical(
+    names(extension_refined_draws),
+    selected_extension_grid$scenario_id
+  ),
+  nrow(extension_refined_summary) ==
+    nrow(selected_extension_grid),
+  ncol(extension_refined_summary) ==
+    ncol(extension_initial_summary) + 1L,
+  n_distinct(extension_refined_summary$scenario_id) ==
+    nrow(selected_extension_grid),
+  identical(
+    extension_refined_summary$scenario_id,
+    selected_extension_grid$scenario_id
+  ),
+  identical(
+    extension_refined_summary$was_refined,
+    extension_initial_summary$any_uncertain
+  ),
+  all(
+    extension_refined_summary$B ==
+      ifelse(
+        extension_refined_summary$was_refined,
+        B_refined,
+        B_main
+      )
+  ),
+  all(
+    unname(lengths(extension_refined_draws)) ==
+      extension_refined_summary$B
+  ),
+  sum(extension_refined_summary$B) ==
+    sum(extension_initial_summary$B) +
+      nrow(extension_refinement_grid) * B_additional,
+  identical(
+    .Random.seed,
+    extension_refinement_rng_before
+  )
+)
+
+extension_refinement_runtime
+
+dim(extension_refined_summary)
+
+extension_refinement_plan <- tibble::tibble(
+  extension_scenarios = nrow(extension_refined_summary),
+  refined_extension_scenarios =
+    sum(extension_refined_summary$was_refined),
+  unchanged_extension_scenarios =
+    sum(!extension_refined_summary$was_refined),
+  initial_extension_replications =
+    sum(extension_initial_summary$B),
+  additional_extension_replications =
+    nrow(extension_refinement_grid) * B_additional,
+  total_extension_replications =
+    sum(extension_refined_summary$B),
+  remaining_uncertain_extension_scenarios =
+    sum(extension_refined_summary$any_uncertain),
+  cumulative_scenarios =
+    nrow(refined_summary) +
+      nrow(extension_refined_summary),
+  cumulative_replications =
+    sum(refined_summary$B) +
+      sum(extension_refined_summary$B)
+)
+
+print(extension_refinement_plan, width = Inf)
+
+extension_refined_summary |>
+  select(
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    dkw_lower,
+    dkw_upper,
+    status_0.05,
+    status_0.02,
+    any_uncertain,
+    was_refined
+  ) |>
+  print(n = Inf, width = Inf)
+
+extension_refined_status_summary <- extension_refined_summary |>
+  select(all_of(status_columns)) |>
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  count(
+    threshold,
+    status,
+    name = "n_scenarios"
+  )
+
+print(
+  extension_refined_status_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Extension refinement completeness checks passed.\n")
+cat("Initial extension replication preservation checks passed.\n")
+cat("Extension refinement replication count checks passed.\n")
+cat("Global RNG state preservation check passed.\n")
+cat("All targeted Monte Carlo refinements for extension scenarios completed successfully.\n")
+```
+
+## 7.4 Extension Results Validation
+
+```{r}
+extension_unchanged_ids <-
+  extension_initial_summary$scenario_id[
+    !extension_initial_summary$any_uncertain
+  ]
+
+extension_initial_draws_preserved <- vapply(
+  names(extension_initial_draws),
+  function(id) {
+    identical(
+      extension_refined_draws[[id]][seq_len(B_main)],
+      extension_initial_draws[[id]]
+    )
+  },
+  logical(1)
+)
+
+stopifnot(
+  nrow(extension_refined_summary) ==
+    nrow(extension_initial_summary),
+  ncol(extension_refined_summary) ==
+    ncol(extension_initial_summary) + 1L,
+  identical(
+    extension_refined_summary$scenario_id,
+    extension_initial_summary$scenario_id
+  ),
+  identical(
+    names(extension_refined_draws),
+    extension_refined_summary$scenario_id
+  ),
+  identical(
+    extension_refined_summary$was_refined,
+    extension_initial_summary$any_uncertain
+  ),
+  all(extension_initial_draws_preserved),
+  identical(
+    extension_refined_draws[extension_unchanged_ids],
+    extension_initial_draws[extension_unchanged_ids]
+  ),
+  isTRUE(all.equal(
+    extension_refined_summary |>
+      filter(!was_refined) |>
+      select(-was_refined),
+    extension_initial_summary |>
+      filter(!any_uncertain)
+  )),
+  all(
+    unname(lengths(extension_refined_draws)) ==
+      extension_refined_summary$B
+  ),
+  all(is.finite(
+    unlist(extension_refined_draws, use.names = FALSE)
+  ))
+)
+
+cat("Initial extension replication preservation checks passed.\n")
+cat("Extension scenario and replication consistency checks passed.\n")
+
+recalculated_extension_results <- vector(
+  "list", nrow(selected_extension_grid)
+)
+
+for (i in seq_len(nrow(selected_extension_grid))) {
+  scenario <- selected_extension_grid[i, ]
+  id <- scenario$scenario_id
+
+  recalculated_extension_results[[i]] <- evaluate_scenario(
+    scenario = scenario,
+    z = extension_refined_draws[[id]],
+    confidence_level = confidence_level,
+    alpha = alpha_stage,
+    thresholds = accuracy_thresholds
+  )
+}
+
+recalculated_extension_summary <- bind_rows(
+  recalculated_extension_results
+)
+
+stopifnot(
+  isTRUE(all.equal(
+    recalculated_extension_summary,
+    extension_refined_summary |> select(-was_refined),
+    tolerance = 1e-12
+  )),
+  all(is.finite(
+    as.matrix(
+      extension_refined_summary |>
+        select(all_of(metric_columns))
+    )
+  )),
+  all(extension_refined_summary$kd >= 0),
+  all(extension_refined_summary$kd <= 1),
+  all(extension_refined_summary$coverage >= 0),
+  all(extension_refined_summary$coverage <= 1),
+  all(extension_refined_summary$lower_noncoverage >= 0),
+  all(extension_refined_summary$lower_noncoverage <= 1),
+  all(extension_refined_summary$upper_noncoverage >= 0),
+  all(extension_refined_summary$upper_noncoverage <= 1),
+  all(abs(
+    extension_refined_summary$coverage +
+      extension_refined_summary$lower_noncoverage +
+      extension_refined_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  all(abs(
+    extension_refined_summary$coverage_error -
+      (extension_refined_summary$coverage - confidence_level)
+  ) < 1e-12)
+)
+
+cat("Extension evaluation metric consistency checks passed.\n")
+
+extension_expected_epsilon <- sqrt(
+  log(2 / alpha_stage) /
+    (2 * extension_refined_summary$B)
+)
+
+stopifnot(
+  all(abs(
+    extension_refined_summary$dkw_epsilon -
+      extension_expected_epsilon
+  ) < 1e-12),
+  all(abs(
+    extension_refined_summary$dkw_lower -
+      pmax(
+        0,
+        extension_refined_summary$kd -
+          extension_expected_epsilon
+      )
+  ) < 1e-12),
+  all(abs(
+    extension_refined_summary$dkw_upper -
+      pmin(
+        1,
+        extension_refined_summary$kd +
+          extension_expected_epsilon
+      )
+  ) < 1e-12),
+  all(extension_refined_summary$dkw_lower >= 0),
+  all(extension_refined_summary$dkw_upper <= 1),
+  all(
+    extension_refined_summary$dkw_lower <=
+      extension_refined_summary$kd
+  ),
+  all(
+    extension_refined_summary$kd <=
+      extension_refined_summary$dkw_upper
+  ),
+  all(
+    extension_refined_summary$dkw_epsilon[
+      extension_refined_summary$was_refined
+    ] <
+      extension_initial_summary$dkw_epsilon[
+        extension_refined_summary$was_refined
+      ]
+  )
+)
+
+cat("Extension DKW confidence bound checks passed.\n")
+
+for (threshold in accuracy_thresholds) {
+  status_column <- paste0("status_", threshold)
+
+  expected_status <- ifelse(
+    extension_refined_summary$dkw_upper <= threshold,
+    "Pass",
+    ifelse(
+      extension_refined_summary$dkw_lower > threshold,
+      "Fail",
+      "Uncertain"
+    )
+  )
+
+  stopifnot(
+    identical(
+      extension_refined_summary[[status_column]],
+      expected_status
+    )
+  )
+}
+
+stopifnot(
+  all(
+    extension_refined_summary$any_uncertain ==
+      (rowSums(
+        extension_refined_summary[status_columns] == "Uncertain"
+      ) > 0)
+  )
+)
+
+cat("Extension accuracy classification checks passed.\n")
+
+extension_refinement_comparison <- extension_initial_summary |>
+  select(
+    scenario_id, distribution_id, family, setting, n,
+    B_initial = B,
+    kd_initial = kd,
+    uncertain_initial = any_uncertain,
+    initial_status_0.05 = status_0.05,
+    initial_status_0.02 = status_0.02
+  ) |>
+  left_join(
+    extension_refined_summary |>
+      select(
+        scenario_id,
+        B_final = B,
+        kd_final = kd,
+        uncertain_final = any_uncertain,
+        final_status_0.05 = status_0.05,
+        final_status_0.02 = status_0.02,
+        was_refined
+      ),
+    by = "scenario_id"
+  )
+
+stopifnot(
+  nrow(extension_refinement_comparison) ==
+    nrow(selected_extension_grid),
+  n_distinct(extension_refinement_comparison$scenario_id) ==
+    nrow(selected_extension_grid),
+  identical(
+    extension_refinement_comparison$scenario_id,
+    selected_extension_grid$scenario_id
+  )
+)
+
+extension_refinement_effect_summary <-
+  extension_refinement_comparison |>
+  summarise(
+    total_scenarios = n(),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_scenarios / initial_uncertain,
+      NA_real_
+    ),
+    initial_uncertain_rate = mean(uncertain_initial),
+    final_uncertain_rate = mean(uncertain_final)
+  )
+
+print(extension_refinement_effect_summary, width = Inf)
+
+extension_refinement_family_summary <-
+  extension_refinement_comparison |>
+  group_by(family) |>
+  summarise(
+    total_scenarios = n(),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_scenarios / initial_uncertain,
+      NA_real_
+    ),
+    .groups = "drop"
+  )
+
+print(
+  extension_refinement_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+extension_refinement_status_transitions <- bind_rows(
+  extension_refinement_comparison |>
+    count(
+      initial_status = initial_status_0.05,
+      final_status = final_status_0.05,
+      name = "n_scenarios"
+    ) |>
+    mutate(threshold = 0.05),
+  extension_refinement_comparison |>
+    count(
+      initial_status = initial_status_0.02,
+      final_status = final_status_0.02,
+      name = "n_scenarios"
+    ) |>
+    mutate(threshold = 0.02)
+) |>
+  select(threshold, everything())
+
+print(
+  extension_refinement_status_transitions,
+  n = Inf,
+  width = Inf
+)
+
+cumulative_simulation_summary <- tibble::tibble(
+  distribution_families =
+    n_distinct(refined_summary$family),
+  distribution_settings =
+    n_distinct(refined_summary$distribution_id),
+  initial_scenarios =
+    nrow(refined_summary),
+  extension_scenarios =
+    nrow(extension_refined_summary),
+  total_scenarios =
+    nrow(refined_summary) +
+      nrow(extension_refined_summary),
+  scenarios_B_main =
+    sum(refined_summary$B == B_main) +
+      sum(extension_refined_summary$B == B_main),
+  scenarios_B_refined =
+    sum(refined_summary$B == B_refined) +
+      sum(extension_refined_summary$B == B_refined),
+  total_replications =
+    sum(refined_summary$B) +
+      sum(extension_refined_summary$B),
+  remaining_uncertain_scenarios =
+    sum(refined_summary$any_uncertain) +
+      sum(extension_refined_summary$any_uncertain)
+) |>
+  mutate(
+    fully_classified_scenarios =
+      total_scenarios - remaining_uncertain_scenarios,
+    remaining_uncertain_rate =
+      remaining_uncertain_scenarios / total_scenarios
+  )
+
+stopifnot(
+  cumulative_simulation_summary$total_scenarios ==
+    extension_plan$planned_total_scenarios,
+  cumulative_simulation_summary$total_replications ==
+    extension_refinement_plan$cumulative_replications,
+  cumulative_simulation_summary$scenarios_B_main +
+    cumulative_simulation_summary$scenarios_B_refined ==
+      cumulative_simulation_summary$total_scenarios,
+  !any(
+    extension_refined_summary$scenario_id %in%
+      refined_summary$scenario_id
+  )
+)
+
+print(cumulative_simulation_summary, width = Inf)
+
+cat("Extension refinement comparison checks passed.\n")
+cat("Cumulative simulation consistency checks passed.\n")
+cat("All extension results validation checks passed.\n")
+```
+
+## 7.5 Saving Extension Results
+
+```{r}
+extension_checkpoint <- list(
+  configuration = main_checkpoint$configuration,
+  scenario_grid = scenario_grid,
+  extension_grid = extension_grid,
+  selected_extension_grid = selected_extension_grid,
+  extension_refinement_grid = extension_refinement_grid,
+  extension_distribution_ids = extension_distribution_ids,
+  extension_ids = extension_ids,
+  extension_refinement_ids = extension_refinement_ids,
+  main_seeds = main_seeds[extension_ids],
+  refinement_seeds = refinement_seeds[extension_ids],
+  draws = extension_refined_draws,
+  initial_summary = extension_initial_summary,
+  summary = extension_refined_summary,
+  extension_decision_summary = extension_decision_summary,
+  extension_family_summary = extension_family_summary,
+  extension_plan = extension_plan,
+  extension_refinement_plan = extension_refinement_plan,
+  initial_status_summary = extension_initial_status_summary,
+  refined_status_summary = extension_refined_status_summary,
+  refinement_comparison = extension_refinement_comparison,
+  refinement_effect_summary = extension_refinement_effect_summary,
+  refinement_family_summary = extension_refinement_family_summary,
+  refinement_status_transitions = extension_refinement_status_transitions,
+  cumulative_summary = cumulative_simulation_summary,
+  extension_initial_runtime = extension_initial_runtime,
+  extension_refinement_runtime = extension_refinement_runtime
+)
+
+extension_checkpoint_file <- file.path(
+  "results", "raw", "extension_simulation.rds"
+)
+
+extension_summary_file <- file.path(
+  "results", "summary", "extension_simulation_summary.csv"
+)
+
+extension_comparison_file <- file.path(
+  "results", "summary", "extension_refinement_comparison.csv"
+)
+
+cumulative_summary_file <- file.path(
+  "results", "summary", "cumulative_simulation_summary.csv"
+)
+
+saveRDS(
+  extension_checkpoint,
+  extension_checkpoint_file
+)
+
+write.csv(
+  extension_refined_summary,
+  extension_summary_file,
+  row.names = FALSE
+)
+
+write.csv(
+  extension_refinement_comparison,
+  extension_comparison_file,
+  row.names = FALSE
+)
+
+write.csv(
+  cumulative_simulation_summary,
+  cumulative_summary_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(extension_checkpoint_file),
+  file.exists(extension_summary_file),
+  file.exists(extension_comparison_file),
+  file.exists(cumulative_summary_file)
+)
+
+extension_checkpoint_reloaded <- readRDS(
+  extension_checkpoint_file
+)
+
+extension_summary_reloaded <- read.csv(
+  extension_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+extension_comparison_reloaded <- read.csv(
+  extension_comparison_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+cumulative_summary_reloaded <- read.csv(
+  cumulative_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(
+    extension_checkpoint,
+    extension_checkpoint_reloaded
+  ),
+  identical(
+    dim(extension_summary_reloaded),
+    dim(extension_refined_summary)
+  ),
+  identical(
+    names(extension_summary_reloaded),
+    names(extension_refined_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(extension_refined_summary),
+    extension_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(extension_comparison_reloaded),
+    dim(extension_refinement_comparison)
+  ),
+  identical(
+    names(extension_comparison_reloaded),
+    names(extension_refinement_comparison)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(extension_refinement_comparison),
+    extension_comparison_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(cumulative_summary_reloaded),
+    dim(cumulative_simulation_summary)
+  ),
+  identical(
+    names(cumulative_summary_reloaded),
+    names(cumulative_simulation_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(cumulative_simulation_summary),
+    cumulative_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+stopifnot(
+  identical(
+    names(extension_checkpoint_reloaded$draws),
+    extension_summary_reloaded$scenario_id
+  ),
+  all(
+    unname(lengths(extension_checkpoint_reloaded$draws)) ==
+      extension_summary_reloaded$B
+  ),
+  sum(extension_summary_reloaded$B) ==
+    extension_refinement_plan$total_extension_replications,
+  sum(extension_summary_reloaded$was_refined) ==
+    nrow(extension_refinement_grid),
+  sum(extension_summary_reloaded$any_uncertain) ==
+    extension_refinement_effect_summary$final_uncertain,
+  cumulative_summary_reloaded$total_scenarios ==
+    nrow(refined_summary) +
+    nrow(extension_summary_reloaded),
+  cumulative_summary_reloaded$total_replications ==
+    sum(refined_summary$B) +
+    sum(extension_summary_reloaded$B),
+  cumulative_summary_reloaded$remaining_uncertain_scenarios ==
+    sum(refined_summary$any_uncertain) +
+    sum(extension_summary_reloaded$any_uncertain),
+  cumulative_summary_reloaded$fully_classified_scenarios ==
+    cumulative_summary_reloaded$total_scenarios -
+    cumulative_summary_reloaded$remaining_uncertain_scenarios
+)
+
+rm(extension_checkpoint_reloaded)
+
+extension_saved_files <- tibble::tibble(
+  file = c(
+    extension_checkpoint_file,
+    extension_summary_file,
+    extension_comparison_file,
+    cumulative_summary_file
+  ),
+  size_mb = file.info(
+    c(
+      extension_checkpoint_file,
+      extension_summary_file,
+      extension_comparison_file,
+      cumulative_summary_file
+    )
+  )$size / 1024^2
+)
+
+print(extension_saved_files, width = Inf)
+
+cat("Extension simulation checkpoint successfully saved.\n")
+cat("Extension simulation summary successfully saved.\n")
+cat("Extension refinement comparison successfully saved.\n")
+cat("Cumulative simulation summary successfully saved.\n")
+cat("Checkpoint reloading validation passed.\n")
+cat("CSV reloading validation passed.\n")
+cat("Cumulative simulation consistency checks passed.\n")
+cat("All extension results successfully saved and validated.\n")
+```
+
+
+
+
+
+
+
+
 
 
 

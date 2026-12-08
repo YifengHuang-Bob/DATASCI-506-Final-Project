@@ -1,0 +1,9 @@
+"scenario_id","distribution_id","family","setting","n","B_initial","kd_initial","uncertain_initial","initial_status_0.05","initial_status_0.02","B_final","kd_final","uncertain_final","final_status_0.05","final_status_0.02","was_refined"
+"D08_n05000","D08","Bernoulli","p = 0.1",5000,10000,0.0153591293929641,TRUE,"Pass","Uncertain",50000,0.0131381341561733,FALSE,"Pass","Pass",TRUE
+"D08_n10000","D08","Bernoulli","p = 0.1",10000,10000,0.0113370895359748,TRUE,"Pass","Uncertain",50000,0.012479709439103,FALSE,"Pass","Pass",TRUE
+"D08_n20000","D08","Bernoulli","p = 0.1",20000,10000,0.0131089732188449,TRUE,"Pass","Uncertain",50000,0.00762634152000802,FALSE,"Pass","Pass",TRUE
+"D08_n50000","D08","Bernoulli","p = 0.1",50000,10000,0.00864065752149379,TRUE,"Pass","Uncertain",50000,0.00511405750711313,FALSE,"Pass","Pass",TRUE
+"D13_n05000","D13","Log-normal","s = 1.5",5000,10000,0.0162062835693709,TRUE,"Pass","Uncertain",50000,0.0237927549902306,TRUE,"Pass","Uncertain",TRUE
+"D13_n10000","D13","Log-normal","s = 1.5",10000,10000,0.0169536365739187,TRUE,"Pass","Uncertain",50000,0.020821266082047,TRUE,"Pass","Uncertain",TRUE
+"D13_n20000","D13","Log-normal","s = 1.5",20000,10000,0.0170175684384855,TRUE,"Pass","Uncertain",50000,0.0130962961268488,FALSE,"Pass","Pass",TRUE
+"D13_n50000","D13","Log-normal","s = 1.5",50000,10000,0.0118128146403319,TRUE,"Pass","Uncertain",50000,0.0076622327741912,FALSE,"Pass","Pass",TRUE
