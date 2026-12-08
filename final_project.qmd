@@ -3450,11 +3450,901 @@ cat("All extension results successfully saved and validated.\n")
 
 
 
+# 8. Final Results Integration
 
+## 8.1 Integration of Simulation Results
 
+```{r}
+stopifnot(
+  identical(
+    names(refined_summary),
+    names(extension_refined_summary)
+  ),
+  identical(
+    names(refinement_comparison),
+    names(extension_refinement_comparison)
+  ),
+  !any(
+    refined_summary$scenario_id %in%
+      extension_refined_summary$scenario_id
+  ),
+  !any(
+    names(refined_draws) %in%
+      names(extension_refined_draws)
+  )
+)
 
+final_grid <- bind_rows(
+  initial_grid,
+  selected_extension_grid
+) |>
+  arrange(
+    match(scenario_id, scenario_grid$scenario_id)
+  )
 
+final_summary <- bind_rows(
+  refined_summary,
+  extension_refined_summary
+) |>
+  arrange(
+    match(scenario_id, scenario_grid$scenario_id)
+  )
 
+final_draws <- c(
+  refined_draws,
+  extension_refined_draws
+)
+
+final_refinement_comparison <- bind_rows(
+  refinement_comparison,
+  extension_refinement_comparison
+) |>
+  arrange(
+    match(scenario_id, scenario_grid$scenario_id)
+  )
+
+stopifnot(
+  nrow(final_grid) ==
+    cumulative_simulation_summary$total_scenarios,
+  nrow(final_summary) == nrow(final_grid),
+  length(final_draws) == nrow(final_grid),
+  nrow(final_refinement_comparison) == nrow(final_grid),
+  n_distinct(final_grid$scenario_id) == nrow(final_grid),
+  n_distinct(final_summary$scenario_id) == nrow(final_grid),
+  n_distinct(names(final_draws)) == nrow(final_grid),
+  n_distinct(final_refinement_comparison$scenario_id) ==
+    nrow(final_grid),
+  all(
+    final_grid$scenario_id %in%
+      scenario_grid$scenario_id
+  ),
+  setequal(
+    names(final_draws),
+    final_grid$scenario_id
+  )
+)
+
+final_draws <- final_draws[final_grid$scenario_id]
+
+stopifnot(
+  identical(
+    final_summary$scenario_id,
+    final_grid$scenario_id
+  ),
+  identical(
+    names(final_draws),
+    final_grid$scenario_id
+  ),
+  identical(
+    final_refinement_comparison$scenario_id,
+    final_grid$scenario_id
+  ),
+  identical(
+    final_summary |>
+      select(all_of(names(final_grid))),
+    final_grid
+  ),
+  all(
+    unname(lengths(final_draws)) ==
+      final_summary$B
+  ),
+  sum(final_summary$B) ==
+    cumulative_simulation_summary$total_replications,
+  sum(final_summary$any_uncertain) ==
+    cumulative_simulation_summary$remaining_uncertain_scenarios
+)
+
+cat("Final scenario grid integration checks passed.\n")
+cat("Final simulation summary integration checks passed.\n")
+cat("Final simulation draw alignment checks passed.\n")
+cat("Final refinement comparison integration checks passed.\n")
+
+final_object_dimensions <- tibble::tibble(
+  object = c(
+    "final_grid",
+    "final_summary",
+    "final_refinement_comparison"
+  ),
+  rows = c(
+    nrow(final_grid),
+    nrow(final_summary),
+    nrow(final_refinement_comparison)
+  ),
+  columns = c(
+    ncol(final_grid),
+    ncol(final_summary),
+    ncol(final_refinement_comparison)
+  )
+)
+
+print(final_object_dimensions, width = Inf)
+
+c(
+  total_scenarios = nrow(final_summary),
+  total_draw_vectors = length(final_draws),
+  total_replications = sum(lengths(final_draws)),
+  distribution_families = n_distinct(final_summary$family),
+  distribution_settings =
+    n_distinct(final_summary$distribution_id),
+  minimum_sample_size = min(final_summary$n),
+  maximum_sample_size = max(final_summary$n)
+)
+
+final_stage_summary <- final_summary |>
+  group_by(stage) |>
+  summarise(
+    n_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    total_replications = sum(B),
+    uncertain_scenarios = sum(any_uncertain),
+    .groups = "drop"
+  )
+
+print(final_stage_summary, n = Inf, width = Inf)
+
+final_family_summary <- final_summary |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    n_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    total_replications = sum(B),
+    uncertain_scenarios = sum(any_uncertain),
+    maximum_sample_size = max(n),
+    .groups = "drop"
+  )
+
+print(final_family_summary, n = Inf, width = Inf)
+
+final_replication_summary <- final_summary |>
+  group_by(B) |>
+  summarise(
+    n_scenarios = n(),
+    total_replications = sum(B),
+    .groups = "drop"
+  )
+
+print(final_replication_summary, n = Inf, width = Inf)
+
+final_status_summary <- final_summary |>
+  select(all_of(status_columns)) |>
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  count(
+    threshold,
+    status,
+    name = "n_scenarios"
+  )
+
+print(final_status_summary, n = Inf, width = Inf)
+
+cat("All final simulation results successfully integrated.\n")
+```
+
+## 8.2 Final Results Validation
+
+```{r}
+final_validation_rng_before <- .Random.seed
+
+stopifnot(
+  identical(
+    final_draws[names(refined_draws)],
+    refined_draws
+  ),
+  identical(
+    final_draws[names(extension_refined_draws)],
+    extension_refined_draws
+  ),
+  identical(
+    final_summary |>
+      filter(stage == "initial"),
+    refined_summary
+  ),
+  identical(
+    final_summary |>
+      filter(stage == "extension"),
+    extension_refined_summary
+  )
+)
+
+all_initial_draws <- c(
+  main_draws,
+  extension_initial_draws
+)
+
+all_initial_summary <- bind_rows(
+  main_summary,
+  extension_initial_summary
+) |>
+  arrange(
+    match(scenario_id, final_grid$scenario_id)
+  )
+
+all_initial_draws <- all_initial_draws[
+  final_grid$scenario_id
+]
+
+final_initial_draws_preserved <- vapply(
+  final_grid$scenario_id,
+  function(id) {
+    identical(
+      final_draws[[id]][seq_len(B_main)],
+      all_initial_draws[[id]]
+    )
+  },
+  logical(1)
+)
+
+final_unchanged_ids <- final_summary$scenario_id[
+  !final_summary$was_refined
+]
+
+stopifnot(
+  identical(
+    names(all_initial_draws),
+    final_grid$scenario_id
+  ),
+  identical(
+    all_initial_summary$scenario_id,
+    final_grid$scenario_id
+  ),
+  all(lengths(all_initial_draws) == B_main),
+  all(final_initial_draws_preserved),
+  identical(
+    final_draws[final_unchanged_ids],
+    all_initial_draws[final_unchanged_ids]
+  ),
+  all(
+    unname(lengths(final_draws)) ==
+      final_summary$B
+  ),
+  all(is.finite(
+    unlist(final_draws, use.names = FALSE)
+  ))
+)
+
+cat("Final simulation data preservation checks passed.\n")
+cat("Initial replication preservation checks passed.\n")
+cat("Unchanged scenario preservation checks passed.\n")
+
+recalculated_final_results <- vector(
+  "list", nrow(final_grid)
+)
+
+final_validation_runtime <- system.time({
+
+  for (i in seq_len(nrow(final_grid))) {
+
+    scenario <- final_grid[i, ]
+    id <- scenario$scenario_id
+
+    recalculated_final_results[[i]] <- evaluate_scenario(
+      scenario = scenario,
+      z = final_draws[[id]],
+      confidence_level = confidence_level,
+      alpha = alpha_stage,
+      thresholds = accuracy_thresholds
+    )
+  }
+
+  recalculated_final_summary <- bind_rows(
+    recalculated_final_results
+  )
+})
+
+stopifnot(
+  isTRUE(all.equal(
+    recalculated_final_summary,
+    final_summary |> select(-was_refined),
+    tolerance = 1e-12
+  )),
+  all(is.finite(
+    as.matrix(
+      final_summary |>
+        select(all_of(metric_columns))
+    )
+  )),
+  all(final_summary$kd >= 0),
+  all(final_summary$kd <= 1),
+  all(final_summary$coverage >= 0),
+  all(final_summary$coverage <= 1),
+  all(final_summary$lower_noncoverage >= 0),
+  all(final_summary$lower_noncoverage <= 1),
+  all(final_summary$upper_noncoverage >= 0),
+  all(final_summary$upper_noncoverage <= 1),
+  all(abs(
+    final_summary$coverage +
+      final_summary$lower_noncoverage +
+      final_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  all(abs(
+    final_summary$coverage_error -
+      (final_summary$coverage - confidence_level)
+  ) < 1e-12)
+)
+
+cat("Final evaluation metric consistency checks passed.\n")
+
+final_expected_epsilon <- sqrt(
+  log(2 / alpha_stage) /
+    (2 * final_summary$B)
+)
+
+stopifnot(
+  all(abs(
+    final_summary$dkw_epsilon -
+      final_expected_epsilon
+  ) < 1e-12),
+  all(abs(
+    final_summary$dkw_lower -
+      pmax(
+        0,
+        final_summary$kd - final_expected_epsilon
+      )
+  ) < 1e-12),
+  all(abs(
+    final_summary$dkw_upper -
+      pmin(
+        1,
+        final_summary$kd + final_expected_epsilon
+      )
+  ) < 1e-12),
+  all(final_summary$dkw_lower >= 0),
+  all(final_summary$dkw_upper <= 1),
+  all(
+    final_summary$dkw_lower <= final_summary$kd
+  ),
+  all(
+    final_summary$kd <= final_summary$dkw_upper
+  ),
+  all(
+    final_summary$dkw_epsilon[
+      final_summary$was_refined
+    ] <
+      all_initial_summary$dkw_epsilon[
+        final_summary$was_refined
+      ]
+  )
+)
+
+cat("Final DKW confidence bound checks passed.\n")
+
+for (threshold in accuracy_thresholds) {
+
+  status_column <- paste0("status_", threshold)
+
+  expected_status <- ifelse(
+    final_summary$dkw_upper <= threshold,
+    "Pass",
+    ifelse(
+      final_summary$dkw_lower > threshold,
+      "Fail",
+      "Uncertain"
+    )
+  )
+
+  stopifnot(
+    identical(
+      final_summary[[status_column]],
+      expected_status
+    )
+  )
+}
+
+stopifnot(
+  all(
+    final_summary$any_uncertain ==
+      (rowSums(
+        final_summary[status_columns] == "Uncertain"
+      ) > 0)
+  )
+)
+
+cat("Final accuracy classification checks passed.\n")
+
+classification_order <- c(
+  "Pass", "Uncertain", "Fail"
+)
+
+stopifnot(
+  all(
+    final_summary$status_0.02 %in%
+      classification_order
+  ),
+  all(
+    final_summary$status_0.05 %in%
+      classification_order
+  ),
+  all(
+    match(
+      final_summary$status_0.02,
+      classification_order
+    ) >=
+      match(
+        final_summary$status_0.05,
+        classification_order
+      )
+  )
+)
+
+final_threshold_consistency <- final_summary |>
+  count(
+    status_0.05,
+    status_0.02,
+    name = "n_scenarios"
+  )
+
+print(
+  final_threshold_consistency,
+  n = Inf,
+  width = Inf
+)
+
+cat("Cross-threshold classification consistency checks passed.\n")
+
+expected_final_refinement_comparison <- bind_cols(
+  all_initial_summary |>
+    select(
+      scenario_id, distribution_id, family, setting, n,
+      B_initial = B,
+      kd_initial = kd,
+      uncertain_initial = any_uncertain,
+      initial_status_0.05 = status_0.05,
+      initial_status_0.02 = status_0.02
+    ),
+  final_summary |>
+    select(
+      B_final = B,
+      kd_final = kd,
+      uncertain_final = any_uncertain,
+      final_status_0.05 = status_0.05,
+      final_status_0.02 = status_0.02,
+      was_refined
+    )
+)
+
+stopifnot(
+  identical(
+    final_refinement_comparison,
+    expected_final_refinement_comparison
+  ),
+  identical(
+    final_summary$was_refined,
+    all_initial_summary$any_uncertain
+  ),
+  all(
+    final_summary$B ==
+      ifelse(
+        final_summary$was_refined,
+        B_refined,
+        B_main
+      )
+  ),
+  all(
+    final_refinement_comparison$B_final -
+      final_refinement_comparison$B_initial ==
+      ifelse(
+        final_refinement_comparison$was_refined,
+        B_additional,
+        0L
+      )
+  ),
+  sum(final_summary$B) ==
+    nrow(final_summary) * B_main +
+      sum(final_summary$was_refined) * B_additional
+)
+
+cat("Final refinement consistency checks passed.\n")
+
+expected_extension_distribution_ids <- final_summary |>
+  filter(
+    n == max(n_initial),
+    dkw_upper > min(accuracy_thresholds)
+  ) |>
+  pull(distribution_id)
+
+stopifnot(
+  setequal(
+    expected_extension_distribution_ids,
+    extension_distribution_ids
+  ),
+  setequal(
+    unique(final_grid$distribution_id),
+    distribution_grid$distribution_id
+  ),
+  n_distinct(final_grid$scenario_id) ==
+    nrow(final_grid),
+  nrow(final_grid) ==
+    nrow(distribution_grid) * length(n_initial) +
+      length(extension_distribution_ids) *
+        length(n_extension)
+)
+
+final_grid_completeness <- distribution_grid |>
+  select(
+    distribution_id,
+    family,
+    setting
+  ) |>
+  mutate(
+    was_extended =
+      distribution_id %in% extension_distribution_ids,
+    expected_scenarios =
+      length(n_initial) +
+        ifelse(
+          was_extended,
+          length(n_extension),
+          0L
+        )
+  )
+
+final_grid_completeness$actual_scenarios <- integer(
+  nrow(final_grid_completeness)
+)
+
+final_grid_completeness$grid_complete <- logical(
+  nrow(final_grid_completeness)
+)
+
+for (i in seq_len(nrow(final_grid_completeness))) {
+
+  id <- final_grid_completeness$distribution_id[i]
+
+  expected_n <- n_initial
+
+  if (id %in% extension_distribution_ids) {
+    expected_n <- c(n_initial, n_extension)
+  }
+
+  actual_n <- final_grid$n[
+    final_grid$distribution_id == id
+  ]
+
+  final_grid_completeness$actual_scenarios[i] <-
+    length(actual_n)
+
+  final_grid_completeness$grid_complete[i] <-
+    identical(
+      sort(actual_n),
+      sort(expected_n)
+    )
+}
+
+stopifnot(
+  all(
+    final_grid_completeness$actual_scenarios ==
+      final_grid_completeness$expected_scenarios
+  ),
+  all(final_grid_completeness$grid_complete),
+  sum(final_grid_completeness$actual_scenarios) ==
+    nrow(final_grid)
+)
+
+print(
+  final_grid_completeness,
+  n = Inf,
+  width = Inf
+)
+
+cat("Final distribution setting and sample size grid checks passed.\n")
+
+stopifnot(
+  n_distinct(final_summary$family) ==
+    cumulative_simulation_summary$distribution_families,
+  n_distinct(final_summary$distribution_id) ==
+    cumulative_simulation_summary$distribution_settings,
+  sum(final_summary$stage == "initial") ==
+    cumulative_simulation_summary$initial_scenarios,
+  sum(final_summary$stage == "extension") ==
+    cumulative_simulation_summary$extension_scenarios,
+  nrow(final_summary) ==
+    cumulative_simulation_summary$total_scenarios,
+  sum(final_summary$B == B_main) ==
+    cumulative_simulation_summary$scenarios_B_main,
+  sum(final_summary$B == B_refined) ==
+    cumulative_simulation_summary$scenarios_B_refined,
+  sum(final_summary$B) ==
+    cumulative_simulation_summary$total_replications,
+  sum(lengths(final_draws)) ==
+    cumulative_simulation_summary$total_replications,
+  sum(final_summary$any_uncertain) ==
+    cumulative_simulation_summary$remaining_uncertain_scenarios,
+  sum(!final_summary$any_uncertain) ==
+    cumulative_simulation_summary$fully_classified_scenarios,
+  identical(
+    .Random.seed,
+    final_validation_rng_before
+  )
+)
+
+cat("Cumulative simulation consistency checks passed.\n")
+cat("Global RNG state preservation check passed.\n")
+
+final_validation_summary <- tibble::tibble(
+  validation = c(
+    "Final simulation data preservation",
+    "Initial replication preservation",
+    "Unchanged scenario preservation",
+    "Evaluation metric consistency",
+    "DKW confidence bounds",
+    "Accuracy classification",
+    "Cross-threshold consistency",
+    "Refinement consistency",
+    "Scenario grid completeness",
+    "Cumulative simulation consistency",
+    "Global RNG state preservation"
+  ),
+  result = "Passed"
+)
+
+print(
+  final_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  cumulative_simulation_summary,
+  width = Inf
+)
+
+final_validation_runtime
+
+cat("All final simulation results validation checks passed.\n")
+```
+
+## 8.3 Saving Final Simulation Results
+
+```{r}
+final_checkpoint <- list(
+  configuration = main_checkpoint$configuration,
+  distribution_grid = distribution_grid,
+  scenario_grid = scenario_grid,
+  initial_grid = initial_grid,
+  extension_grid = extension_grid,
+  selected_extension_grid = selected_extension_grid,
+  final_grid = final_grid,
+  main_seeds = main_seeds,
+  refinement_seeds = refinement_seeds,
+  refinement_ids = refinement_ids,
+  extension_distribution_ids = extension_distribution_ids,
+  extension_ids = extension_ids,
+  extension_refinement_ids = extension_refinement_ids,
+  draws = final_draws,
+  summary = final_summary,
+  refinement_comparison = final_refinement_comparison,
+  stage_summary = final_stage_summary,
+  family_summary = final_family_summary,
+  replication_summary = final_replication_summary,
+  status_summary = final_status_summary,
+  validation_summary = final_validation_summary,
+  cumulative_summary = cumulative_simulation_summary,
+  main_runtime = main_runtime,
+  refinement_runtime = refinement_runtime,
+  extension_initial_runtime = extension_initial_runtime,
+  extension_refinement_runtime = extension_refinement_runtime,
+  final_validation_runtime = final_validation_runtime,
+  session_info = sessionInfo()
+)
+
+final_checkpoint_file <- file.path(
+  "results", "raw", "final_simulation.rds"
+)
+
+final_summary_file <- file.path(
+  "results", "summary", "final_simulation_summary.csv"
+)
+
+final_comparison_file <- file.path(
+  "results", "summary", "final_refinement_comparison.csv"
+)
+
+final_validation_file <- file.path(
+  "results", "summary", "final_validation_summary.csv"
+)
+
+saveRDS(
+  final_checkpoint,
+  final_checkpoint_file
+)
+
+write.csv(
+  final_summary,
+  final_summary_file,
+  row.names = FALSE
+)
+
+write.csv(
+  final_refinement_comparison,
+  final_comparison_file,
+  row.names = FALSE
+)
+
+write.csv(
+  final_validation_summary,
+  final_validation_file,
+  row.names = FALSE
+)
+
+stopifnot(
+  file.exists(final_checkpoint_file),
+  file.exists(final_summary_file),
+  file.exists(final_comparison_file),
+  file.exists(final_validation_file)
+)
+
+final_checkpoint_reloaded <- readRDS(
+  final_checkpoint_file
+)
+
+final_summary_reloaded <- read.csv(
+  final_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+final_comparison_reloaded <- read.csv(
+  final_comparison_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+final_validation_reloaded <- read.csv(
+  final_validation_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+stopifnot(
+  identical(
+    final_checkpoint,
+    final_checkpoint_reloaded
+  ),
+  identical(
+    dim(final_summary_reloaded),
+    dim(final_summary)
+  ),
+  identical(
+    names(final_summary_reloaded),
+    names(final_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(final_summary),
+    final_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(final_comparison_reloaded),
+    dim(final_refinement_comparison)
+  ),
+  identical(
+    names(final_comparison_reloaded),
+    names(final_refinement_comparison)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(final_refinement_comparison),
+    final_comparison_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  identical(
+    dim(final_validation_reloaded),
+    dim(final_validation_summary)
+  ),
+  identical(
+    names(final_validation_reloaded),
+    names(final_validation_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(final_validation_summary),
+    final_validation_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+stopifnot(
+  identical(
+    final_checkpoint_reloaded$final_grid,
+    final_grid
+  ),
+  identical(
+    final_checkpoint_reloaded$final_grid$scenario_id,
+    final_summary_reloaded$scenario_id
+  ),
+  identical(
+    names(final_checkpoint_reloaded$draws),
+    final_summary_reloaded$scenario_id
+  ),
+  identical(
+    final_comparison_reloaded$scenario_id,
+    final_summary_reloaded$scenario_id
+  ),
+  length(final_checkpoint_reloaded$draws) ==
+    nrow(final_summary_reloaded),
+  all(
+    unname(lengths(final_checkpoint_reloaded$draws)) ==
+      final_summary_reloaded$B
+  ),
+  nrow(final_summary_reloaded) ==
+    cumulative_simulation_summary$total_scenarios,
+  n_distinct(final_summary_reloaded$family) ==
+    cumulative_simulation_summary$distribution_families,
+  n_distinct(final_summary_reloaded$distribution_id) ==
+    cumulative_simulation_summary$distribution_settings,
+  sum(final_summary_reloaded$B) ==
+    cumulative_simulation_summary$total_replications,
+  sum(lengths(final_checkpoint_reloaded$draws)) ==
+    cumulative_simulation_summary$total_replications,
+  sum(final_summary_reloaded$B == B_main) ==
+    cumulative_simulation_summary$scenarios_B_main,
+  sum(final_summary_reloaded$B == B_refined) ==
+    cumulative_simulation_summary$scenarios_B_refined,
+  sum(final_summary_reloaded$was_refined) ==
+    cumulative_simulation_summary$scenarios_B_refined,
+  sum(final_summary_reloaded$any_uncertain) ==
+    cumulative_simulation_summary$remaining_uncertain_scenarios,
+  sum(!final_summary_reloaded$any_uncertain) ==
+    cumulative_simulation_summary$fully_classified_scenarios,
+  nrow(final_validation_reloaded) == 11,
+  all(final_validation_reloaded$result == "Passed")
+)
+
+rm(final_checkpoint_reloaded)
+
+final_saved_files <- tibble::tibble(
+  file = c(
+    final_checkpoint_file,
+    final_summary_file,
+    final_comparison_file,
+    final_validation_file
+  ),
+  size_mb = file.info(
+    c(
+      final_checkpoint_file,
+      final_summary_file,
+      final_comparison_file,
+      final_validation_file
+    )
+  )$size / 1024^2
+)
+
+print(final_saved_files, width = Inf)
+
+cat("Final simulation checkpoint successfully saved.\n")
+cat("Final simulation summary successfully saved.\n")
+cat("Final refinement comparison successfully saved.\n")
+cat("Final validation summary successfully saved.\n")
+cat("Checkpoint reloading validation passed.\n")
+cat("CSV reloading validation passed.\n")
+cat("Final simulation consistency checks passed.\n")
+cat("All final simulation results successfully saved and validated.\n")
+```
 
 
 
