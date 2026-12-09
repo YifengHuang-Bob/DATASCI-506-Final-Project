@@ -1,0 +1,2 @@
+"master_seed","rng_algorithm","normal_generator","sampling_method","potential_scenarios","main_streams","refinement_substreams","validation_streams","total_rng_states"
+506,"L'Ecuyer-CMRG","Inversion","Rejection",266,266,266,1,533

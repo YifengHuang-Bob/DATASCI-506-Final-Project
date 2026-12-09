@@ -1,0 +1,22 @@
+"scenario_id","distribution_id","family","setting","stage","n","original_B","was_refined","replay_type","replayed_main_draws","replayed_additional_draws","total_replayed_draws","main_draws_identical","refinement_draws_identical","full_draws_identical","statistical_results_identical","global_rng_unchanged"
+"D01_n00005","D01","Normal","N(0, 1)","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D02_n00005","D02","Gamma","k = 0.5","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D03_n00005","D03","Gamma","k = 1","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D04_n00005","D04","Gamma","k = 2","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D05_n00005","D05","Student's t","df = 3","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D06_n00005","D06","Student's t","df = 5","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D07_n00005","D07","Student's t","df = 10","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D08_n00005","D08","Bernoulli","p = 0.1","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D09_n00005","D09","Bernoulli","p = 0.3","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D10_n00005","D10","Bernoulli","p = 0.5","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D11_n00005","D11","Log-normal","s = 0.5","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D12_n00005","D12","Log-normal","s = 1","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D13_n00005","D13","Log-normal","s = 1.5","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D14_n00005","D14","Poisson","lambda = 0.5","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D15_n00005","D15","Poisson","lambda = 2","initial",5,10000,FALSE,"Full",10000,0,10000,TRUE,NA,TRUE,TRUE,TRUE
+"D16_n00005","D16","Poisson","lambda = 10","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D17_n00005","D17","Normal Mixture","a = 1","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D18_n00005","D18","Normal Mixture","a = 2","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D19_n00005","D19","Normal Mixture","a = 4","initial",5,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D08_n05000","D08","Bernoulli","p = 0.1","extension",5000,50000,TRUE,"Full",10000,40000,50000,TRUE,TRUE,TRUE,TRUE,TRUE
+"D13_n05000","D13","Log-normal","s = 1.5","extension",5000,50000,TRUE,"Partial",1000,1000,2000,TRUE,TRUE,NA,NA,TRUE

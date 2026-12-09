@@ -10749,15 +10749,2691 @@ cat("Section 11: Statistical Results and Report Tables successfully completed.\n
 
 
 
+# 12. Final Validation and Reproducibility
 
+## 12.1 Overall Project Validation
 
+```{r}
+project_validation_rng_before <- .Random.seed
 
+stopifnot(
+  master_seed == 506,
+  identical(RNGkind()[1L], "L'Ecuyer-CMRG"),
+  identical(
+    n_initial,
+    c(5, 10, 20, 30, 50, 100, 200, 500, 1000, 2000)
+  ),
+  identical(
+    n_extension,
+    c(5000, 10000, 20000, 50000)
+  ),
+  B_main == 10000L,
+  B_refined == 50000L,
+  B_additional == B_refined - B_main,
+  identical(
+    accuracy_thresholds,
+    c(0.05, 0.02)
+  ),
+  confidence_level == 0.95,
+  alpha_stage == alpha_total / 2,
+  nrow(distribution_grid) == 19L,
+  n_distinct(distribution_grid$family) == 7L,
+  nrow(initial_grid) ==
+    nrow(distribution_grid) * length(n_initial),
+  nrow(extension_grid) ==
+    nrow(distribution_grid) * length(n_extension),
+  nrow(scenario_grid) ==
+    nrow(initial_grid) + nrow(extension_grid)
+)
 
+cat("Project simulation configuration checks passed.\n")
 
+stopifnot(
+  nrow(final_summary) == 198L,
+  nrow(final_grid) == nrow(final_summary),
+  length(final_draws) == nrow(final_summary),
+  nrow(final_refinement_comparison) ==
+    nrow(final_summary),
+  !anyDuplicated(final_summary$scenario_id),
+  !anyDuplicated(final_grid$scenario_id),
+  !anyDuplicated(names(final_draws)),
+  identical(
+    final_summary$scenario_id,
+    final_grid$scenario_id
+  ),
+  identical(
+    final_summary$scenario_id,
+    names(final_draws)
+  ),
+  identical(
+    final_summary$scenario_id,
+    final_refinement_comparison$scenario_id
+  ),
+  all(
+    unname(lengths(final_draws)) ==
+      final_summary$B
+  ),
+  all(
+    vapply(
+      final_draws,
+      function(x) all(is.finite(x)),
+      logical(1)
+    )
+  ),
+  sum(final_summary$stage == "initial") ==
+    nrow(initial_grid),
+  sum(final_summary$stage == "extension") ==
+    nrow(selected_extension_grid),
+  all(final_summary$n %in% c(n_initial, n_extension)),
+  n_distinct(final_summary$n) == 14L,
+  min(final_summary$n) == 5,
+  max(final_summary$n) == 50000
+)
 
+cat("Final simulation completeness checks passed.\n")
 
+project_replication_summary <- final_summary |>
+  summarise(
+    total_scenarios = n(),
+    initial_scenarios = sum(stage == "initial"),
+    extension_scenarios = sum(stage == "extension"),
+    unrefined_scenarios = sum(!was_refined),
+    refined_scenarios = sum(was_refined),
+    initial_replications = n() * B_main,
+    additional_replications =
+      sum(was_refined) * B_additional,
+    total_replications = sum(B),
+    total_saved_draws = sum(lengths(final_draws)),
+    remaining_uncertain_scenarios = sum(any_uncertain),
+    fully_classified_scenarios = sum(!any_uncertain)
+  )
 
+stopifnot(
+  all(
+    final_summary$B ==
+      ifelse(
+        final_summary$was_refined,
+        B_refined,
+        B_main
+      )
+  ),
+  project_replication_summary$initial_scenarios == 190L,
+  project_replication_summary$extension_scenarios == 8L,
+  project_replication_summary$refined_scenarios == 160L,
+  project_replication_summary$unrefined_scenarios == 38L,
+  project_replication_summary$total_replications ==
+    project_replication_summary$initial_replications +
+    project_replication_summary$additional_replications,
+  project_replication_summary$total_replications ==
+    project_replication_summary$total_saved_draws,
+  project_replication_summary$total_replications ==
+    cumulative_simulation_summary$total_replications,
+  project_replication_summary$total_replications ==
+    report_overall_summary$total_replications,
+  project_replication_summary$total_replications ==
+    visualization_overall_summary$total_replications,
+  project_replication_summary$total_replications ==
+    statistical_results_overall_summary$total_replications,
+  project_replication_summary$total_replications ==
+    8380000,
+  project_replication_summary$remaining_uncertain_scenarios ==
+    43L,
+  project_replication_summary$fully_classified_scenarios ==
+    155L
+)
 
+cat("Project Monte Carlo replication accounting checks passed.\n")
+
+print(
+  project_replication_summary,
+  width = Inf
+)
+
+project_expected_dkw_epsilon <- sqrt(
+  log(2 / alpha_stage) /
+    (2 * final_summary$B)
+)
+
+stopifnot(
+  all(abs(
+    final_summary$dkw_epsilon -
+      project_expected_dkw_epsilon
+  ) < 1e-12),
+  all(abs(
+    final_summary$dkw_lower -
+      pmax(
+        0,
+        final_summary$kd -
+          project_expected_dkw_epsilon
+      )
+  ) < 1e-12),
+  all(abs(
+    final_summary$dkw_upper -
+      pmin(
+        1,
+        final_summary$kd +
+          project_expected_dkw_epsilon
+      )
+  ) < 1e-12)
+)
+
+project_accuracy_checks <- vector(
+  "list",
+  length(accuracy_thresholds)
+)
+
+for (i in seq_along(accuracy_thresholds)) {
+
+  threshold <- accuracy_thresholds[i]
+
+  status_column <- paste0("status_", threshold)
+
+  expected_status <- case_when(
+    final_summary$dkw_upper <= threshold ~ "Pass",
+    final_summary$dkw_lower > threshold ~ "Fail",
+    TRUE ~ "Uncertain"
+  )
+
+  stopifnot(
+    identical(
+      final_summary[[status_column]],
+      expected_status
+    )
+  )
+
+  project_accuracy_checks[[i]] <- tibble::tibble(
+    threshold = threshold,
+    total_scenarios = nrow(final_summary),
+    empirical_pass_scenarios =
+      sum(final_summary$kd <= threshold),
+    pass_scenarios =
+      sum(expected_status == "Pass"),
+    uncertain_scenarios =
+      sum(expected_status == "Uncertain"),
+    fail_scenarios =
+      sum(expected_status == "Fail")
+  )
+}
+
+project_accuracy_summary <- bind_rows(
+  project_accuracy_checks
+)
+
+stopifnot(
+  all(
+    project_accuracy_summary$pass_scenarios +
+      project_accuracy_summary$uncertain_scenarios +
+      project_accuracy_summary$fail_scenarios ==
+      project_accuracy_summary$total_scenarios
+  ),
+  isTRUE(all.equal(
+    project_accuracy_summary,
+    report_accuracy_summary |>
+      select(all_of(names(project_accuracy_summary))),
+    tolerance = 1e-12
+  )),
+  all(
+    final_summary$any_uncertain ==
+      (
+        final_summary$status_0.05 == "Uncertain" |
+        final_summary$status_0.02 == "Uncertain"
+      )
+  ),
+  all(
+    final_summary$status_0.02 != "Pass" |
+      final_summary$status_0.05 == "Pass"
+  ),
+  all(
+    final_summary$status_0.05 != "Fail" |
+      final_summary$status_0.02 == "Fail"
+  )
+)
+
+cat("Project accuracy classification consistency checks passed.\n")
+
+print(
+  project_accuracy_summary,
+  width = Inf
+)
+
+project_guideline_columns <- c(
+  "empirical_min_n",
+  "dkw_min_n",
+  "stable_min_n"
+)
+
+project_guideline_matrix <- as.matrix(
+  sample_size_guidelines[project_guideline_columns]
+)
+
+stopifnot(
+  nrow(sample_size_guidelines) ==
+    nrow(distribution_grid) *
+      length(accuracy_thresholds),
+  !anyDuplicated(
+    sample_size_guidelines[
+      c("distribution_id", "threshold")
+    ]
+  ),
+  length(project_guideline_matrix) == 114L,
+  !anyNA(project_guideline_matrix),
+  all(
+    sample_size_guidelines$empirical_min_n <=
+      sample_size_guidelines$dkw_min_n
+  ),
+  all(
+    sample_size_guidelines$dkw_min_n <=
+      sample_size_guidelines$stable_min_n
+  )
+)
+
+for (i in seq_len(nrow(sample_size_guidelines))) {
+
+  guideline <- sample_size_guidelines[i, ]
+
+  scenario_data <- final_summary |>
+    filter(
+      distribution_id == guideline$distribution_id
+    ) |>
+    arrange(n)
+
+  status_column <- paste0(
+    "status_",
+    guideline$threshold
+  )
+
+  empirical_pass <- scenario_data$kd <=
+    guideline$threshold
+
+  dkw_pass <- scenario_data[[status_column]] == "Pass"
+
+  stable_pass <- rev(
+    cumall(rev(dkw_pass))
+  )
+
+  stopifnot(
+    nrow(scenario_data) == guideline$n_tested,
+    guideline$empirical_min_n ==
+      scenario_data$n[match(TRUE, empirical_pass)],
+    guideline$dkw_min_n ==
+      scenario_data$n[match(TRUE, dkw_pass)],
+    guideline$stable_min_n ==
+      scenario_data$n[match(TRUE, stable_pass)]
+  )
+}
+
+project_guideline_summary <- sample_size_guidelines |>
+  group_by(threshold) |>
+  summarise(
+    distribution_settings = n(),
+    empirical_guidelines =
+      sum(!is.na(empirical_min_n)),
+    dkw_guidelines =
+      sum(!is.na(dkw_min_n)),
+    stable_guidelines =
+      sum(!is.na(stable_min_n)),
+    equal_dkw_and_stable =
+      sum(dkw_min_n == stable_min_n),
+    minimum_stable_n = min(stable_min_n),
+    maximum_stable_n = max(stable_min_n),
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  all(project_guideline_summary$distribution_settings == 19L),
+  all(project_guideline_summary$empirical_guidelines == 19L),
+  all(project_guideline_summary$dkw_guidelines == 19L),
+  all(project_guideline_summary$stable_guidelines == 19L),
+  sum(project_guideline_summary$equal_dkw_and_stable) == 38L,
+  nrow(complete_guideline_table) == 19L,
+  nrow(report_guideline_table) == 19L,
+  guideline_table_summary$complete_guideline_entries ==
+    length(project_guideline_matrix),
+  guideline_table_summary$report_guideline_entries == 76L
+)
+
+cat("Project sample size guideline consistency checks passed.\n")
+
+print(
+  project_guideline_summary,
+  width = Inf
+)
+
+project_lower_tail_error <-
+  final_summary$lower_noncoverage -
+  nominal_tail_probability
+
+project_upper_tail_error <-
+  final_summary$upper_noncoverage -
+  nominal_tail_probability
+
+project_opposite_tail_errors <-
+  project_lower_tail_error *
+    project_upper_tail_error < 0 &
+  abs(project_lower_tail_error) >
+    coverage_numerical_tolerance &
+  abs(project_upper_tail_error) >
+    coverage_numerical_tolerance
+
+project_near_nominal <-
+  abs(final_summary$coverage_error) <=
+  coverage_results_tolerance +
+    coverage_numerical_tolerance
+
+project_coverage_summary <- tibble::tibble(
+  total_scenarios = nrow(final_summary),
+  nominal_coverage = confidence_level,
+  mean_coverage = mean(final_summary$coverage),
+  near_nominal_scenarios =
+    sum(project_near_nominal),
+  opposite_tail_error_scenarios =
+    sum(project_opposite_tail_errors),
+  near_nominal_cancellation_scenarios =
+    sum(
+      project_near_nominal &
+        project_opposite_tail_errors
+    ),
+  maximum_absolute_tail_imbalance = max(abs(
+    final_summary$lower_noncoverage -
+      final_summary$upper_noncoverage
+  ))
+)
+
+stopifnot(
+  all(abs(
+    final_summary$coverage +
+      final_summary$lower_noncoverage +
+      final_summary$upper_noncoverage - 1
+  ) < 1e-12),
+  all(abs(
+    final_summary$coverage_error +
+      project_lower_tail_error +
+      project_upper_tail_error
+  ) < 1e-12),
+  identical(
+    tail_scenario_summary$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    coverage_results_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  identical(
+    tail_scenario_summary$opposite_tail_errors,
+    project_opposite_tail_errors
+  ),
+  identical(
+    coverage_results_data$opposite_tail_errors,
+    project_opposite_tail_errors
+  ),
+  sum(tail_family_summary$opposite_tail_error_scenarios) ==
+    project_coverage_summary$opposite_tail_error_scenarios,
+  sum(
+    coverage_results_family_summary$
+      opposite_tail_error_scenarios
+  ) ==
+    project_coverage_summary$opposite_tail_error_scenarios,
+  coverage_tail_cancellation_summary$
+    opposite_tail_error_scenarios ==
+    project_coverage_summary$opposite_tail_error_scenarios,
+  coverage_tail_cancellation_summary$
+    near_nominal_cancellation_scenarios ==
+    project_coverage_summary$near_nominal_cancellation_scenarios,
+  coverage_results_overall_summary$near_nominal_scenarios ==
+    project_coverage_summary$near_nominal_scenarios,
+  project_coverage_summary$opposite_tail_error_scenarios ==
+    137L,
+  project_coverage_summary$near_nominal_scenarios ==
+    154L,
+  project_coverage_summary$near_nominal_cancellation_scenarios ==
+    105L
+)
+
+cat("Project coverage and tail noncoverage consistency checks passed.\n")
+
+print(
+  project_coverage_summary,
+  width = Inf
+)
+
+project_refinement_summary <- final_refinement_comparison |>
+  summarise(
+    total_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(
+      uncertain_initial & !uncertain_final
+    ),
+    newly_uncertain_scenarios = sum(
+      !uncertain_initial & uncertain_final
+    ),
+    initial_replications = sum(B_initial),
+    final_replications = sum(B_final),
+    full_refinement_replications = n() * B_refined,
+    saved_replications =
+      full_refinement_replications - final_replications
+  ) |>
+  mutate(
+    resolution_rate =
+      resolved_scenarios / initial_uncertain,
+    relative_replication_savings =
+      saved_replications / full_refinement_replications
+  )
+
+stopifnot(
+  all(
+    final_refinement_comparison$B_initial ==
+      B_main
+  ),
+  all(
+    final_refinement_comparison$B_final ==
+      final_summary$B
+  ),
+  all(
+    final_refinement_comparison$was_refined ==
+      final_summary$was_refined
+  ),
+  project_refinement_summary$refined_scenarios ==
+    overall_refinement_results$refined_scenarios,
+  project_refinement_summary$initial_uncertain ==
+    overall_refinement_results$initial_uncertain,
+  project_refinement_summary$final_uncertain ==
+    overall_refinement_results$final_uncertain,
+  project_refinement_summary$resolved_scenarios ==
+    overall_refinement_results$resolved_scenarios,
+  project_refinement_summary$newly_uncertain_scenarios ==
+    overall_refinement_results$newly_uncertain_scenarios,
+  project_refinement_summary$final_replications ==
+    refinement_efficiency_results$targeted_total_replications,
+  project_refinement_summary$saved_replications ==
+    refinement_efficiency_results$saved_replications,
+  project_refinement_summary$resolved_scenarios == 117L,
+  project_refinement_summary$newly_uncertain_scenarios == 0L,
+  project_refinement_summary$saved_replications == 1520000
+)
+
+cat("Project Monte Carlo refinement consistency checks passed.\n")
+
+print(
+  project_refinement_summary,
+  width = Inf
+)
+
+stopifnot(
+  nrow(visualization_file_summary) == 8L,
+  !anyDuplicated(visualization_file_summary$file),
+  sum(visualization_file_summary$panels) == 59L,
+  all(
+    file.exists(visualization_file_summary$file)
+  ),
+  all(
+    file.info(visualization_file_summary$file)$size > 0
+  ),
+  all(
+    vapply(
+      visualization_file_summary$file,
+      validate_pdf_structure,
+      logical(1)
+    )
+  ),
+  visualization_overall_summary$valid_pdf_files == 8L,
+  visualization_overall_summary$simulation_scenarios ==
+    nrow(final_summary),
+  visualization_overall_summary$guideline_entries ==
+    length(project_guideline_matrix)
+)
+
+cat("Project visualization completeness checks passed.\n")
+
+stopifnot(
+  length(statistical_results_tables) == 24L,
+  length(statistical_results_saved_files) == 26L,
+  !anyDuplicated(statistical_results_saved_files),
+  all(file.exists(statistical_results_saved_files)),
+  all(
+    file.info(statistical_results_saved_files)$size > 0
+  ),
+  all(
+    statistical_results_export_summary$validation_passed
+  ),
+  statistical_results_overall_summary$exported_csv_files ==
+    length(statistical_results_saved_files),
+  statistical_results_overall_summary$validated_csv_files ==
+    length(statistical_results_saved_files),
+  statistical_results_overall_summary$simulation_scenarios ==
+    nrow(final_summary),
+  statistical_results_overall_summary$guideline_entries ==
+    length(project_guideline_matrix)
+)
+
+cat("Project statistical result completeness checks passed.\n")
+
+project_previous_validation_summary <- bind_rows(
+  list(
+    "Section 8" = final_validation_summary,
+    "Section 9" = guideline_validation_summary,
+    "Section 10" = visualization_validation_summary,
+    "Section 11" =
+      statistical_results_validation_summary |>
+        select(validation, result)
+  ),
+  .id = "project_section"
+) |>
+  group_by(project_section) |>
+  summarise(
+    validation_checks = n(),
+    passed_checks = sum(result == "Passed"),
+    failed_checks = sum(result != "Passed"),
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(project_previous_validation_summary) == 4L,
+  sum(
+    project_previous_validation_summary$validation_checks
+  ) == 61L,
+  sum(
+    project_previous_validation_summary$passed_checks
+  ) == 61L,
+  sum(
+    project_previous_validation_summary$failed_checks
+  ) == 0L,
+  identical(
+    .Random.seed,
+    project_validation_rng_before
+  )
+)
+
+cat("Previous project validation summary checks passed.\n")
+cat("Project validation RNG state preservation check passed.\n")
+
+print(
+  project_previous_validation_summary,
+  width = Inf
+)
+
+overall_project_validation_summary <- tibble::tibble(
+  validation = c(
+    "Simulation configuration",
+    "Final simulation completeness",
+    "Monte Carlo replication accounting",
+    "Accuracy classification consistency",
+    "Sample size guideline consistency",
+    "Coverage and tail noncoverage consistency",
+    "Monte Carlo refinement consistency",
+    "Visualization completeness",
+    "Statistical result completeness",
+    "Previous project validation results",
+    "Global RNG state preservation"
+  ),
+  result = rep("Passed", 11L)
+)
+
+print(
+  overall_project_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All overall project validation checks passed.\n")
+```
+
+## 12.2 Simulation Reproducibility
+
+```{r}
+reproducibility_rng_kind_before <- RNGkind()
+reproducibility_rng_state_before <- .Random.seed
+
+expected_rng_kind <- c(
+  "L'Ecuyer-CMRG",
+  "Inversion",
+  "Rejection"
+)
+
+stopifnot(
+  master_seed == 506,
+  identical(RNGkind(), expected_rng_kind),
+  identical(
+    main_checkpoint$configuration$master_seed,
+    master_seed
+  ),
+  identical(
+    main_checkpoint$configuration$rng_kind,
+    expected_rng_kind
+  ),
+  length(main_seeds) == nrow(scenario_grid),
+  length(refinement_seeds) == nrow(scenario_grid),
+  identical(
+    names(main_seeds),
+    names(refinement_seeds)
+  )
+)
+
+cat("Simulation RNG configuration checks passed.\n")
+
+reproducibility_rng_configuration <- tibble(
+  master_seed = master_seed,
+  rng_algorithm = RNGkind()[1],
+  normal_generator = RNGkind()[2],
+  sampling_method = RNGkind()[3],
+  potential_scenarios = nrow(scenario_grid),
+  main_streams = length(main_seeds),
+  refinement_substreams = length(refinement_seeds),
+  validation_streams = 1L,
+  total_rng_states =
+    length(main_seeds) +
+    length(refinement_seeds) + 1L
+)
+
+print(
+  reproducibility_rng_configuration,
+  width = Inf
+)
+
+reconstructed_scenario_ids <- sort(
+  scenario_grid$scenario_id
+)
+
+reconstructed_main_seeds <- setNames(
+  vector("list", length(reconstructed_scenario_ids)),
+  reconstructed_scenario_ids
+)
+
+reconstructed_refinement_seeds <- setNames(
+  vector("list", length(reconstructed_scenario_ids)),
+  reconstructed_scenario_ids
+)
+
+reconstructed_current_seed <- tryCatch(
+  {
+    set.seed(
+      master_seed,
+      kind = "L'Ecuyer-CMRG",
+      normal.kind = "Inversion",
+      sample.kind = "Rejection"
+    )
+
+    .Random.seed
+  },
+  finally = {
+    assign(
+      ".Random.seed",
+      reproducibility_rng_state_before,
+      envir = .GlobalEnv
+    )
+  }
+)
+
+for (id in reconstructed_scenario_ids) {
+
+  reconstructed_main_seeds[[id]] <-
+    reconstructed_current_seed
+
+  reconstructed_refinement_seeds[[id]] <-
+    parallel::nextRNGSubStream(
+      reconstructed_current_seed
+    )
+
+  reconstructed_current_seed <-
+    parallel::nextRNGStream(
+      reconstructed_current_seed
+    )
+}
+
+reconstructed_validation_seed <-
+  reconstructed_current_seed
+
+stopifnot(
+  identical(
+    reconstructed_main_seeds,
+    main_seeds
+  ),
+  identical(
+    reconstructed_refinement_seeds,
+    refinement_seeds
+  ),
+  identical(
+    reconstructed_validation_seed,
+    validation_seed
+  ),
+  identical(
+    .Random.seed,
+    reproducibility_rng_state_before
+  ),
+  identical(
+    RNGkind(),
+    reproducibility_rng_kind_before
+  )
+)
+
+reproducibility_stream_summary <- tibble(
+  stream_type = c(
+    "Main RNG streams",
+    "Refinement RNG substreams",
+    "Validation RNG stream"
+  ),
+  original_states = c(
+    length(main_seeds),
+    length(refinement_seeds),
+    1L
+  ),
+  reconstructed_states = c(
+    length(reconstructed_main_seeds),
+    length(reconstructed_refinement_seeds),
+    1L
+  ),
+  identical_reconstruction = c(
+    identical(
+      reconstructed_main_seeds,
+      main_seeds
+    ),
+    identical(
+      reconstructed_refinement_seeds,
+      refinement_seeds
+    ),
+    identical(
+      reconstructed_validation_seed,
+      validation_seed
+    )
+  )
+)
+
+print(
+  reproducibility_stream_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Random number stream reconstruction checks passed.\n")
+
+reproducibility_checkpoint_file <- file.path(
+  "results",
+  "raw",
+  "final_simulation.rds"
+)
+
+stopifnot(
+  file.exists(reproducibility_checkpoint_file)
+)
+
+reproducibility_checkpoint <- readRDS(
+  reproducibility_checkpoint_file
+)
+
+stopifnot(
+  identical(
+    reproducibility_checkpoint$configuration,
+    main_checkpoint$configuration
+  ),
+  identical(
+    reproducibility_checkpoint$scenario_grid,
+    scenario_grid
+  ),
+  identical(
+    reproducibility_checkpoint$final_grid,
+    final_grid
+  ),
+  identical(
+    reproducibility_checkpoint$main_seeds,
+    main_seeds
+  ),
+  identical(
+    reproducibility_checkpoint$refinement_seeds,
+    refinement_seeds
+  ),
+  identical(
+    reproducibility_checkpoint$draws,
+    final_draws
+  ),
+  identical(
+    reproducibility_checkpoint$summary,
+    final_summary
+  ),
+  identical(
+    reproducibility_checkpoint$refinement_comparison,
+    final_refinement_comparison
+  )
+)
+
+reproducibility_checkpoint_summary <- tibble(
+  checkpoint_file =
+    reproducibility_checkpoint_file,
+  simulation_scenarios =
+    nrow(reproducibility_checkpoint$summary),
+  saved_draws =
+    sum(lengths(reproducibility_checkpoint$draws)),
+  configuration_identical = TRUE,
+  rng_streams_identical = TRUE,
+  simulation_draws_identical = TRUE,
+  statistical_results_identical = TRUE,
+  checkpoint_size_mb =
+    file.info(reproducibility_checkpoint_file)$size /
+      1024^2
+)
+
+print(
+  reproducibility_checkpoint_summary,
+  width = Inf
+)
+
+rm(reproducibility_checkpoint)
+
+cat("Saved simulation checkpoint reproducibility checks passed.\n")
+
+reproducibility_initial_grid <- final_grid |>
+  filter(
+    stage == "initial",
+    n == min(n_initial)
+  )
+
+reproducibility_extension_grid <- final_grid |>
+  filter(stage == "extension") |>
+  group_by(family) |>
+  slice_min(
+    order_by = n,
+    n = 1,
+    with_ties = FALSE
+  ) |>
+  ungroup()
+
+reproducibility_replay_grid <- bind_rows(
+  reproducibility_initial_grid,
+  reproducibility_extension_grid
+)
+
+stopifnot(
+  nrow(reproducibility_initial_grid) ==
+    nrow(distribution_grid),
+  n_distinct(reproducibility_initial_grid$family) ==
+    n_distinct(distribution_grid$family),
+  n_distinct(
+    reproducibility_initial_grid$distribution_id
+  ) == nrow(distribution_grid),
+  anyDuplicated(
+    reproducibility_replay_grid$scenario_id
+  ) == 0L,
+  all(
+    reproducibility_replay_grid$scenario_id %in%
+      final_summary$scenario_id
+  )
+)
+
+reproducibility_replay_results <- vector(
+  "list",
+  nrow(reproducibility_replay_grid)
+)
+
+reproducibility_replay_runtime <- system.time({
+
+  for (i in rev(seq_len(
+    nrow(reproducibility_replay_grid)
+  ))) {
+
+    scenario <- reproducibility_replay_grid[i, ]
+    id <- scenario$scenario_id
+
+    original_summary <- final_summary |>
+      filter(scenario_id == id)
+
+    original_draws <- final_draws[[id]]
+
+    stopifnot(
+      nrow(original_summary) == 1L,
+      length(original_draws) == original_summary$B
+    )
+
+    partial_replay <-
+      scenario$stage == "extension" &&
+      scenario$family == "Log-normal"
+
+    replay_B_main <- if (partial_replay) {
+      min(
+        B_main,
+        floor(5e6 / scenario$n)
+      )
+    } else {
+      B_main
+    }
+
+    replayed_main_draws <-
+      simulate_standardized_means(
+        scenario = scenario,
+        B = replay_B_main,
+        seed = reconstructed_main_seeds[[id]],
+        max_batch_values = 5e6
+      )
+
+    main_draws_identical <- identical(
+      replayed_main_draws,
+      original_draws[seq_len(replay_B_main)]
+    )
+
+    replay_B_additional <- 0L
+    refinement_draws_identical <- NA
+    replayed_draws <- replayed_main_draws
+
+    if (original_summary$was_refined) {
+
+      replay_B_additional <- if (partial_replay) {
+        min(
+          B_additional,
+          floor(5e6 / scenario$n)
+        )
+      } else {
+        B_additional
+      }
+
+      replayed_additional_draws <-
+        simulate_standardized_means(
+          scenario = scenario,
+          B = replay_B_additional,
+          seed =
+            reconstructed_refinement_seeds[[id]],
+          max_batch_values = 5e6
+        )
+
+      refinement_draws_identical <- identical(
+        replayed_additional_draws,
+        original_draws[
+          B_main + seq_len(replay_B_additional)
+        ]
+      )
+
+      replayed_draws <- c(
+        replayed_main_draws,
+        replayed_additional_draws
+      )
+    }
+
+    full_replay <- !partial_replay
+
+    full_draws_identical <- NA
+    statistical_results_identical <- NA
+
+    if (full_replay) {
+
+      full_draws_identical <- identical(
+        replayed_draws,
+        original_draws
+      )
+
+      replayed_summary <- evaluate_scenario(
+        scenario = scenario,
+        z = replayed_draws,
+        confidence_level = confidence_level,
+        alpha = alpha_stage,
+        thresholds = accuracy_thresholds
+      )
+
+      comparable_original_summary <-
+        original_summary |>
+        select(all_of(names(replayed_summary)))
+
+      statistical_results_identical <- isTRUE(
+        all.equal(
+          as.data.frame(replayed_summary),
+          as.data.frame(comparable_original_summary),
+          tolerance = 1e-12,
+          check.attributes = FALSE
+        )
+      )
+    }
+
+    reproducibility_replay_results[[i]] <- tibble(
+      scenario_id = id,
+      distribution_id = scenario$distribution_id,
+      family = scenario$family,
+      setting = scenario$setting,
+      stage = scenario$stage,
+      n = scenario$n,
+      original_B = original_summary$B,
+      was_refined = original_summary$was_refined,
+      replay_type = if_else(
+        full_replay,
+        "Full",
+        "Partial"
+      ),
+      replayed_main_draws = replay_B_main,
+      replayed_additional_draws =
+        replay_B_additional,
+      total_replayed_draws =
+        replay_B_main + replay_B_additional,
+      main_draws_identical =
+        main_draws_identical,
+      refinement_draws_identical =
+        refinement_draws_identical,
+      full_draws_identical =
+        full_draws_identical,
+      statistical_results_identical =
+        statistical_results_identical,
+      global_rng_unchanged = identical(
+        .Random.seed,
+        reproducibility_rng_state_before
+      )
+    )
+
+    cat(sprintf(
+      "Reproducibility replay completed: %s (%s).\n",
+      id,
+      if_else(
+        full_replay,
+        "Full",
+        "Partial"
+      )
+    ))
+  }
+})
+
+reproducibility_replay_details <- bind_rows(
+  reproducibility_replay_results
+)
+
+stopifnot(
+  nrow(reproducibility_replay_details) ==
+    nrow(reproducibility_replay_grid),
+  identical(
+    reproducibility_replay_details$scenario_id,
+    reproducibility_replay_grid$scenario_id
+  ),
+  all(
+    reproducibility_replay_details$
+      main_draws_identical
+  ),
+  all(
+    reproducibility_replay_details$
+      refinement_draws_identical[
+        reproducibility_replay_details$was_refined
+      ]
+  ),
+  all(
+    reproducibility_replay_details$
+      full_draws_identical[
+        reproducibility_replay_details$replay_type ==
+          "Full"
+      ]
+  ),
+  all(
+    reproducibility_replay_details$
+      statistical_results_identical[
+        reproducibility_replay_details$replay_type ==
+          "Full"
+      ]
+  ),
+  all(
+    reproducibility_replay_details$
+      global_rng_unchanged
+  )
+)
+
+print(
+  reproducibility_replay_details,
+  n = Inf,
+  width = Inf
+)
+
+cat("Representative simulation replay checks passed.\n")
+
+reproducibility_replay_summary <-
+  reproducibility_replay_details |>
+  summarise(
+    replayed_scenarios = n(),
+    distribution_families = n_distinct(family),
+    distribution_settings =
+      n_distinct(distribution_id),
+    initial_scenarios =
+      sum(stage == "initial"),
+    extension_scenarios =
+      sum(stage == "extension"),
+    refined_scenarios =
+      sum(was_refined),
+    unrefined_scenarios =
+      sum(!was_refined),
+    full_replays =
+      sum(replay_type == "Full"),
+    partial_replays =
+      sum(replay_type == "Partial"),
+    total_replayed_draws =
+      sum(total_replayed_draws),
+    identical_main_replays =
+      sum(main_draws_identical),
+    identical_refinement_replays =
+      sum(
+        refinement_draws_identical,
+        na.rm = TRUE
+      ),
+    identical_full_replays =
+      sum(
+        full_draws_identical,
+        na.rm = TRUE
+      ),
+    identical_statistical_results =
+      sum(
+        statistical_results_identical,
+        na.rm = TRUE
+      ),
+    preserved_rng_states =
+      sum(global_rng_unchanged)
+  )
+
+stopifnot(
+  reproducibility_replay_summary$
+    distribution_families ==
+      n_distinct(distribution_grid$family),
+  reproducibility_replay_summary$
+    distribution_settings ==
+      nrow(distribution_grid),
+  reproducibility_replay_summary$
+    full_replays +
+    reproducibility_replay_summary$
+      partial_replays ==
+        reproducibility_replay_summary$
+          replayed_scenarios,
+  reproducibility_replay_summary$
+    identical_main_replays ==
+      reproducibility_replay_summary$
+        replayed_scenarios,
+  reproducibility_replay_summary$
+    identical_refinement_replays ==
+      reproducibility_replay_summary$
+        refined_scenarios,
+  reproducibility_replay_summary$
+    identical_full_replays ==
+      reproducibility_replay_summary$
+        full_replays,
+  reproducibility_replay_summary$
+    identical_statistical_results ==
+      reproducibility_replay_summary$
+        full_replays,
+  reproducibility_replay_summary$
+    preserved_rng_states ==
+      reproducibility_replay_summary$
+        replayed_scenarios
+)
+
+print(
+  reproducibility_replay_summary,
+  width = Inf
+)
+
+print(reproducibility_replay_runtime)
+
+stopifnot(
+  identical(
+    RNGkind(),
+    reproducibility_rng_kind_before
+  ),
+  identical(
+    .Random.seed,
+    reproducibility_rng_state_before
+  )
+)
+
+cat("Simulation replay summary checks passed.\n")
+cat("Global RNG state preservation checks passed.\n")
+
+reproducibility_validation_summary <- tibble(
+  validation = c(
+    "Simulation RNG configuration",
+    "Main RNG stream reconstruction",
+    "Refinement RNG substream reconstruction",
+    "Validation RNG stream reconstruction",
+    "Saved simulation checkpoint reproducibility",
+    "Initial scenario replay",
+    "Extension scenario replay",
+    "Refinement draw reproducibility",
+    "Statistical metric reproducibility",
+    "Simulation replay summary",
+    "Global RNG state preservation"
+  ),
+  result = rep("Passed", 11L)
+)
+
+print(
+  reproducibility_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All simulation reproducibility checks passed.\n")
+```
+
+## 12.3 Computational Environment
+
+```{r}
+environment_rng_kind_before <- RNGkind()
+environment_rng_seed_before <- .Random.seed
+
+current_session_info <- sessionInfo()
+
+original_session_info <- final_checkpoint$session_info
+
+stopifnot(
+  inherits(current_session_info, "sessionInfo"),
+  inherits(original_session_info, "sessionInfo"),
+  length(current_session_info$R.version$version.string) == 1L,
+  length(original_session_info$R.version$version.string) == 1L
+)
+
+system_information <- Sys.info()
+
+quarto_executable <- unname(
+  Sys.which("quarto")
+)
+
+quarto_version <- "Not detected on PATH"
+
+if (nzchar(quarto_executable)) {
+  quarto_version_output <- tryCatch(
+    suppressWarnings(
+      system2(
+        quarto_executable,
+        args = "--version",
+        stdout = TRUE,
+        stderr = TRUE
+      )
+    ),
+    error = function(e) character(0)
+  )
+
+  quarto_exit_status <- attr(
+    quarto_version_output,
+    "status"
+  )
+
+  if (
+    length(quarto_version_output) > 0L &&
+    (
+      is.null(quarto_exit_status) ||
+      quarto_exit_status == 0L
+    )
+  ) {
+    quarto_version <- quarto_version_output[1L]
+  } else {
+    quarto_version <- "Version unavailable"
+  }
+}
+
+computational_environment_summary <- tibble::tibble(
+  component = c(
+    "R version",
+    "R platform",
+    "R architecture",
+    "Operating system",
+    "Operating system release",
+    "Operating system version",
+    "Machine architecture",
+    "Quarto version",
+    "RStudio session"
+  ),
+  value = c(
+    R.version.string,
+    R.version$platform,
+    R.version$arch,
+    unname(system_information["sysname"]),
+    unname(system_information["release"]),
+    unname(system_information["version"]),
+    unname(system_information["machine"]),
+    quarto_version,
+    ifelse(
+      Sys.getenv("RSTUDIO") == "1",
+      "Yes",
+      "No"
+    )
+  )
+)
+
+stopifnot(
+  nrow(computational_environment_summary) == 9L,
+  anyDuplicated(
+    computational_environment_summary$component
+  ) == 0L,
+  !anyNA(computational_environment_summary$value),
+  all(
+    nzchar(computational_environment_summary$value)
+  )
+)
+
+cat("Computational environment information checks passed.\n")
+
+print(
+  computational_environment_summary,
+  n = Inf,
+  width = Inf
+)
+
+project_packages <- c(
+  "ggplot2",
+  "dplyr",
+  "tidyr",
+  "tibble",
+  "scales",
+  "parallel",
+  "grid"
+)
+
+project_package_types <- c(
+  rep("External", 5L),
+  rep("R standard", 2L)
+)
+
+project_package_purposes <- c(
+  "Statistical visualization",
+  "Data manipulation and summarization",
+  "Data reshaping",
+  "Structured statistical tables",
+  "Visualization scales and axis labels",
+  "RNG stream and substream allocation",
+  "Visualization layout configuration"
+)
+
+stopifnot(
+  length(project_packages) == 7L,
+  anyDuplicated(project_packages) == 0L,
+  all(project_packages %in% loadedNamespaces())
+)
+
+current_package_versions <- vapply(
+  project_packages,
+  function(pkg) {
+    as.character(getNamespaceVersion(pkg))
+  },
+  character(1)
+)
+
+original_session_packages <- c(
+  original_session_info$otherPkgs,
+  original_session_info$loadedOnly
+)
+
+original_package_versions <- vapply(
+  project_packages,
+  function(pkg) {
+    package_information <- original_session_packages[[pkg]]
+
+    if (is.null(package_information)) {
+      return(NA_character_)
+    }
+
+    as.character(package_information$Version)
+  },
+  character(1)
+)
+
+computational_package_versions <- tibble::tibble(
+  package = project_packages,
+  package_type = project_package_types,
+  purpose = project_package_purposes,
+  original_version = unname(
+    original_package_versions
+  ),
+  current_version = unname(
+    current_package_versions
+  )
+) |>
+  mutate(
+    version_status = case_when(
+      is.na(original_version) ~
+        "Not recorded in original session",
+      original_version == current_version ~
+        "Identical",
+      TRUE ~
+        "Different"
+    )
+  )
+
+stopifnot(
+  nrow(computational_package_versions) == 7L,
+  anyDuplicated(
+    computational_package_versions$package
+  ) == 0L,
+  !anyNA(
+    computational_package_versions$current_version
+  ),
+  all(
+    nzchar(
+      computational_package_versions$current_version
+    )
+  ),
+  all(
+    computational_package_versions$version_status %in%
+      c(
+        "Identical",
+        "Different",
+        "Not recorded in original session"
+      )
+  )
+)
+
+cat("Project package version checks passed.\n")
+
+print(
+  computational_package_versions,
+  n = Inf,
+  width = Inf
+)
+
+computational_environment_comparison <- tibble::tibble(
+  component = c(
+    "R version",
+    "R platform",
+    "R architecture",
+    "Operating system"
+  ),
+  original_value = c(
+    original_session_info$R.version$version.string,
+    original_session_info$R.version$platform,
+    original_session_info$R.version$arch,
+    original_session_info$running
+  ),
+  current_value = c(
+    current_session_info$R.version$version.string,
+    current_session_info$R.version$platform,
+    current_session_info$R.version$arch,
+    current_session_info$running
+  )
+) |>
+  mutate(
+    identical_environment =
+      original_value == current_value
+  )
+
+stopifnot(
+  nrow(computational_environment_comparison) == 4L,
+  !anyNA(
+    computational_environment_comparison$original_value
+  ),
+  !anyNA(
+    computational_environment_comparison$current_value
+  ),
+  !anyNA(
+    computational_environment_comparison$identical_environment
+  )
+)
+
+cat("Original and current environment comparison checks passed.\n")
+
+print(
+  computational_environment_comparison,
+  n = Inf,
+  width = Inf
+)
+
+computational_rng_configuration <- tibble::tibble(
+  master_seed = master_seed,
+  rng_algorithm = RNGkind()[1L],
+  normal_generator = RNGkind()[2L],
+  sampling_method = RNGkind()[3L],
+  main_streams = length(main_seeds),
+  refinement_substreams = length(refinement_seeds),
+  validation_streams = 1L,
+  total_allocated_rng_states =
+    length(main_seeds) +
+    length(refinement_seeds) + 1L
+)
+
+stopifnot(
+  computational_rng_configuration$master_seed ==
+    final_checkpoint$configuration$master_seed,
+  identical(
+    RNGkind(),
+    final_checkpoint$configuration$rng_kind
+  ),
+  computational_rng_configuration$rng_algorithm ==
+    "L'Ecuyer-CMRG",
+  computational_rng_configuration$normal_generator ==
+    "Inversion",
+  computational_rng_configuration$sampling_method ==
+    "Rejection",
+  computational_rng_configuration$main_streams ==
+    nrow(scenario_grid),
+  computational_rng_configuration$refinement_substreams ==
+    nrow(scenario_grid),
+  computational_rng_configuration$total_allocated_rng_states ==
+    2L * nrow(scenario_grid) + 1L
+)
+
+cat("Computational RNG configuration checks passed.\n")
+
+print(
+  computational_rng_configuration,
+  width = Inf
+)
+
+computational_environment_overall_summary <- tibble::tibble(
+  recorded_environment_components =
+    nrow(computational_environment_summary),
+  compared_environment_components =
+    nrow(computational_environment_comparison),
+  identical_environment_components = sum(
+    computational_environment_comparison$identical_environment
+  ),
+  project_packages =
+    nrow(computational_package_versions),
+  external_packages = sum(
+    computational_package_versions$package_type ==
+      "External"
+  ),
+  standard_packages = sum(
+    computational_package_versions$package_type ==
+      "R standard"
+  ),
+  identical_package_versions = sum(
+    computational_package_versions$version_status ==
+      "Identical"
+  ),
+  different_package_versions = sum(
+    computational_package_versions$version_status ==
+      "Different"
+  ),
+  unrecorded_original_versions = sum(
+    computational_package_versions$version_status ==
+      "Not recorded in original session"
+  ),
+  rng_configuration_identical = identical(
+    RNGkind(),
+    final_checkpoint$configuration$rng_kind
+  )
+)
+
+stopifnot(
+  computational_environment_overall_summary$project_packages ==
+    computational_environment_overall_summary$external_packages +
+    computational_environment_overall_summary$standard_packages,
+  computational_environment_overall_summary$project_packages ==
+    computational_environment_overall_summary$identical_package_versions +
+    computational_environment_overall_summary$different_package_versions +
+    computational_environment_overall_summary$unrecorded_original_versions,
+  computational_environment_overall_summary$rng_configuration_identical
+)
+
+cat("Overall computational environment summary checks passed.\n")
+
+print(
+  computational_environment_overall_summary,
+  width = Inf
+)
+
+computational_session_information <- c(
+  "DATASCI 506 Final Project",
+  "How Large Is Large Enough for the Central Limit Theorem?",
+  "",
+  "Original Simulation Environment",
+  "===============================",
+  capture.output(
+    print(original_session_info)
+  ),
+  "",
+  "Current Computational Environment",
+  "=================================",
+  capture.output(
+    print(current_session_info)
+  ),
+  "",
+  "Quarto Version",
+  "==============",
+  quarto_version,
+  "",
+  "Random Number Generation Configuration",
+  "======================================",
+  paste("Master seed:", master_seed),
+  paste("RNG algorithm:", RNGkind()[1L]),
+  paste("Normal generator:", RNGkind()[2L]),
+  paste("Sampling method:", RNGkind()[3L])
+)
+
+computational_session_info_file <- file.path(
+  "results",
+  "summary",
+  "computational_session_info.txt"
+)
+
+writeLines(
+  computational_session_information,
+  computational_session_info_file,
+  useBytes = TRUE
+)
+
+computational_session_info_reloaded <- readLines(
+  computational_session_info_file,
+  warn = FALSE
+)
+
+stopifnot(
+  file.exists(computational_session_info_file),
+  file.info(computational_session_info_file)$size > 0,
+  identical(
+    enc2utf8(computational_session_information),
+    enc2utf8(computational_session_info_reloaded)
+  )
+)
+
+cat("Computational session information file checks passed.\n")
+
+computational_session_file_summary <- tibble::tibble(
+  file = computational_session_info_file,
+  lines = length(
+    computational_session_info_reloaded
+  ),
+  size_mb = file.info(
+    computational_session_info_file
+  )$size / 1024^2,
+  validation_passed = TRUE
+)
+
+print(
+  computational_session_file_summary,
+  width = Inf
+)
+
+stopifnot(
+  identical(
+    RNGkind(),
+    environment_rng_kind_before
+  ),
+  identical(
+    .Random.seed,
+    environment_rng_seed_before
+  )
+)
+
+cat("Computational environment RNG state preservation checks passed.\n")
+
+computational_environment_validation_summary <- tibble::tibble(
+  validation = c(
+    "Computational environment information",
+    "Project package versions",
+    "Original and current environment comparison",
+    "Computational RNG configuration",
+    "Overall computational environment summary",
+    "Computational session information file",
+    "Global RNG state preservation"
+  ),
+  result = rep("Passed", 7L)
+)
+
+print(
+  computational_environment_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Computational session information successfully saved.\n")
+cat("All computational environment checks passed.\n")
+cat("Computational environment documentation successfully completed.\n")
+```
+
+## 12.4 Final Project File Inventory
+
+```{r}
+project_checkpoint_files <- c(
+  "results/raw/main_simulation.rds",
+  "results/raw/refined_simulation.rds",
+  "results/raw/extension_simulation.rds",
+  "results/raw/final_simulation.rds",
+  "results/raw/sample_size_guidelines.rds"
+)
+
+project_previous_csv_files <- file.path(
+  "results",
+  "summary",
+  c(
+    "main_simulation_summary.csv",
+    "refined_simulation_summary.csv",
+    "refinement_comparison.csv",
+    "extension_simulation_summary.csv",
+    "extension_refinement_comparison.csv",
+    "cumulative_simulation_summary.csv",
+    "final_simulation_summary.csv",
+    "final_refinement_comparison.csv",
+    "final_validation_summary.csv",
+    "sample_size_guidelines.csv",
+    "guideline_comparison_summary.csv",
+    "guideline_validation_summary.csv",
+    "visualization_summary.csv",
+    "visualization_validation_summary.csv"
+  )
+)
+
+project_csv_files <- c(
+  project_previous_csv_files,
+  statistical_results_saved_files
+)
+
+project_figure_files <- c(
+  "figures/kolmogorov_distance_convergence.pdf",
+  "figures/kolmogorov_distance_uncertainty.pdf",
+  "figures/ci_coverage_convergence.pdf",
+  "figures/tail_noncoverage_convergence.pdf",
+  "figures/accuracy_classification_heatmap.pdf",
+  "figures/sample_size_guidelines.pdf",
+  "figures/monte_carlo_uncertainty_reduction.pdf",
+  "figures/monte_carlo_refinement_classification.pdf"
+)
+
+project_documentation_files <- c(
+  "results/summary/computational_session_info.txt"
+)
+
+project_source_files <- c(
+  "final_project.qmd",
+  "DATASCI-506-Final-Project.Rproj",
+  ".gitignore"
+)
+
+project_file_sets <- list(
+  "Simulation and guideline checkpoints" =
+    project_checkpoint_files,
+  "Statistical and simulation results" =
+    project_csv_files,
+  "Visualization figures" =
+    project_figure_files,
+  "Computational environment documentation" =
+    project_documentation_files,
+  "Project source and configuration" =
+    project_source_files
+)
+
+project_file_inventory <- bind_rows(
+  lapply(
+    project_file_sets,
+    function(x) {
+      tibble::tibble(file = x)
+    }
+  ),
+  .id = "category"
+) |>
+  mutate(
+    extension = tools::file_ext(file),
+    extension = if_else(
+      file == ".gitignore",
+      "gitignore",
+      extension
+    ),
+    github_inclusion =
+      category != "Simulation and guideline checkpoints"
+  )
+
+stopifnot(
+  length(project_checkpoint_files) == 5L,
+  length(project_previous_csv_files) == 14L,
+  length(statistical_results_saved_files) == 26L,
+  length(project_csv_files) == 40L,
+  length(project_figure_files) == 8L,
+  length(project_documentation_files) == 1L,
+  length(project_source_files) == 3L,
+  nrow(project_file_inventory) == 57L,
+  n_distinct(project_file_inventory$category) == 5L,
+  !anyDuplicated(project_file_inventory$file),
+  !anyNA(project_file_inventory),
+  setequal(
+    project_figure_files,
+    visualization_file_summary$file
+  )
+)
+
+cat("Project file inventory completeness checks passed.\n")
+
+project_file_inventory <- project_file_inventory |>
+  mutate(
+    file_exists = file.exists(file),
+    is_directory = file.info(file)$isdir,
+    size_bytes = file.info(file)$size,
+    size_mb = size_bytes / 1024^2
+  )
+
+print(
+  project_file_inventory |>
+    filter(
+      !file_exists |
+        is.na(size_bytes) |
+        size_bytes <= 0 |
+        is_directory
+    ),
+  n = Inf,
+  width = Inf
+)
+
+stopifnot(
+  all(project_file_inventory$file_exists),
+  !anyNA(project_file_inventory$is_directory),
+  !any(project_file_inventory$is_directory),
+  !anyNA(project_file_inventory$size_bytes),
+  all(project_file_inventory$size_bytes > 0),
+  all(is.finite(project_file_inventory$size_mb)),
+  all(project_file_inventory$size_mb > 0)
+)
+
+cat("Project file existence and size checks passed.\n")
+
+project_csv_validation <- bind_rows(
+  lapply(
+    project_csv_files,
+    function(x) {
+      csv_data <- read.csv(
+        x,
+        stringsAsFactors = FALSE,
+        check.names = FALSE,
+        fileEncoding = "UTF-8"
+      )
+
+      tibble::tibble(
+        file = x,
+        rows = nrow(csv_data),
+        columns = ncol(csv_data),
+        validation_passed =
+          nrow(csv_data) > 0L &&
+          ncol(csv_data) > 0L &&
+          !anyDuplicated(names(csv_data))
+      )
+    }
+  )
+)
+
+stopifnot(
+  nrow(project_csv_validation) ==
+    length(project_csv_files),
+  !anyDuplicated(project_csv_validation$file),
+  setequal(
+    project_csv_validation$file,
+    project_csv_files
+  ),
+  all(project_csv_validation$rows > 0L),
+  all(project_csv_validation$columns > 0L),
+  all(project_csv_validation$validation_passed)
+)
+
+cat("Project CSV readability checks passed.\n")
+
+print(
+  project_csv_validation,
+  n = Inf,
+  width = Inf
+)
+
+project_pdf_validation <- tibble::tibble(
+  file = project_figure_files,
+  validation_passed = vapply(
+    project_figure_files,
+    validate_pdf_structure,
+    logical(1)
+  )
+)
+
+stopifnot(
+  nrow(project_pdf_validation) ==
+    length(project_figure_files),
+  !anyDuplicated(project_pdf_validation$file),
+  all(project_pdf_validation$validation_passed)
+)
+
+cat("Project PDF structure checks passed.\n")
+
+print(
+  project_pdf_validation,
+  n = Inf,
+  width = Inf
+)
+
+project_session_lines <- readLines(
+  project_documentation_files,
+  warn = FALSE,
+  encoding = "UTF-8"
+)
+
+project_documentation_validation <- tibble::tibble(
+  file = project_documentation_files,
+  lines = length(project_session_lines),
+  validation_passed =
+    length(project_session_lines) > 0L &&
+    any(nzchar(trimws(project_session_lines)))
+)
+
+stopifnot(
+  nrow(project_documentation_validation) == 1L,
+  project_documentation_validation$lines > 0L,
+  project_documentation_validation$validation_passed
+)
+
+cat("Project documentation completeness checks passed.\n")
+
+print(
+  project_documentation_validation,
+  width = Inf
+)
+
+project_file_inventory <- project_file_inventory |>
+  select(
+    category,
+    file,
+    extension,
+    github_inclusion,
+    file_exists,
+    size_bytes,
+    size_mb
+  )
+
+project_file_category_summary <-
+  project_file_inventory |>
+  group_by(
+    category,
+    github_inclusion
+  ) |>
+  summarise(
+    n_files = n(),
+    total_size_bytes = sum(size_bytes),
+    total_size_mb = sum(size_mb),
+    .groups = "drop"
+  ) |>
+  arrange(
+    match(
+      category,
+      names(project_file_sets)
+    )
+  )
+
+project_github_file_inventory <-
+  project_file_inventory |>
+  filter(github_inclusion)
+
+project_local_file_inventory <-
+  project_file_inventory |>
+  filter(!github_inclusion)
+
+stopifnot(
+  nrow(project_github_file_inventory) == 52L,
+  nrow(project_local_file_inventory) == 5L,
+  setequal(
+    project_local_file_inventory$file,
+    project_checkpoint_files
+  ),
+  all(
+    project_local_file_inventory$extension == "rds"
+  ),
+  !any(
+    project_github_file_inventory$extension == "rds"
+  ),
+  length(
+    intersect(
+      project_github_file_inventory$file,
+      project_local_file_inventory$file
+    )
+  ) == 0L,
+  setequal(
+    c(
+      project_github_file_inventory$file,
+      project_local_file_inventory$file
+    ),
+    project_file_inventory$file
+  )
+)
+
+cat("Project GitHub inclusion policy checks passed.\n")
+
+print(
+  project_file_inventory,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  project_file_category_summary,
+  n = Inf,
+  width = Inf
+)
+
+project_file_inventory_summary <- tibble::tibble(
+  total_files = nrow(project_file_inventory),
+  file_categories =
+    n_distinct(project_file_inventory$category),
+  checkpoint_files =
+    length(project_checkpoint_files),
+  csv_files =
+    length(project_csv_files),
+  pdf_files =
+    length(project_figure_files),
+  documentation_files =
+    length(project_documentation_files),
+  source_files =
+    length(project_source_files),
+  github_files =
+    nrow(project_github_file_inventory),
+  local_only_files =
+    nrow(project_local_file_inventory),
+  total_size_mb =
+    sum(project_file_inventory$size_mb),
+  github_size_mb =
+    sum(project_github_file_inventory$size_mb),
+  local_only_size_mb =
+    sum(project_local_file_inventory$size_mb),
+  existing_files =
+    sum(project_file_inventory$file_exists),
+  valid_csv_files =
+    sum(project_csv_validation$validation_passed),
+  valid_pdf_files =
+    sum(project_pdf_validation$validation_passed)
+)
+
+stopifnot(
+  project_file_inventory_summary$total_files ==
+    sum(project_file_category_summary$n_files),
+  project_file_inventory_summary$total_files ==
+    project_file_inventory_summary$github_files +
+      project_file_inventory_summary$local_only_files,
+  project_file_inventory_summary$total_files ==
+    project_file_inventory_summary$existing_files,
+  project_file_inventory_summary$csv_files ==
+    project_file_inventory_summary$valid_csv_files,
+  project_file_inventory_summary$pdf_files ==
+    project_file_inventory_summary$valid_pdf_files,
+  project_file_inventory_summary$pdf_files ==
+    visualization_overall_summary$total_figures,
+  abs(
+    project_file_inventory_summary$total_size_mb -
+      sum(project_file_category_summary$total_size_mb)
+  ) < 1e-10,
+  abs(
+    project_file_inventory_summary$total_size_mb -
+      project_file_inventory_summary$github_size_mb -
+      project_file_inventory_summary$local_only_size_mb
+  ) < 1e-10
+)
+
+cat("Overall project file accounting checks passed.\n")
+
+print(
+  project_file_inventory_summary,
+  width = Inf
+)
+
+project_managed_files <- c(
+  list.files(
+    "results/raw",
+    full.names = TRUE,
+    recursive = TRUE
+  ),
+  list.files(
+    "results/summary",
+    full.names = TRUE,
+    recursive = TRUE
+  ),
+  list.files(
+    "figures",
+    full.names = TRUE,
+    recursive = TRUE
+  )
+)
+
+project_additional_files <- tibble::tibble(
+  file = setdiff(
+    project_managed_files,
+    project_file_inventory$file
+  )
+)
+
+print(
+  project_additional_files,
+  n = Inf,
+  width = Inf
+)
+
+project_file_inventory_validation_summary <-
+  tibble::tibble(
+    validation = c(
+      "Project file inventory completeness",
+      "Project file existence and size",
+      "Project CSV readability",
+      "Project PDF structure",
+      "Project documentation completeness",
+      "Project GitHub inclusion policy",
+      "Overall project file accounting"
+    ),
+    result = rep("Passed", 7L)
+  )
+
+print(
+  project_file_inventory_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All project file inventory checks passed.\n")
+cat("Final project file inventory successfully completed.\n")
+```
+
+## 12.5 Final Project Summary
+
+```{r}
+final_project_validation_tables <- list(
+  "8" = final_validation_summary,
+  "9" = guideline_validation_summary,
+  "10" = visualization_validation_summary,
+  "11" = statistical_results_validation_summary,
+  "12.1" = overall_project_validation_summary,
+  "12.2" = reproducibility_validation_summary,
+  "12.3" = computational_environment_validation_summary,
+  "12.4" = project_file_inventory_validation_summary
+)
+
+stopifnot(
+  length(final_project_validation_tables) == 8L,
+  all(vapply(
+    final_project_validation_tables,
+    function(x) {
+      all(c("validation", "result") %in% names(x)) &&
+        nrow(x) > 0L &&
+        all(x$result == "Passed")
+    },
+    logical(1)
+  ))
+)
+
+final_project_validation_summary <- bind_rows(
+  lapply(
+    final_project_validation_tables,
+    function(x) {
+      x |>
+        select(validation, result)
+    }
+  ),
+  .id = "section"
+)
+
+final_project_validation_counts <-
+  final_project_validation_summary |>
+  group_by(section) |>
+  summarise(
+    validation_checks = n(),
+    passed_checks = sum(result == "Passed"),
+    failed_checks = sum(result != "Passed"),
+    .groups = "drop"
+  ) |>
+  arrange(
+    match(
+      section,
+      names(final_project_validation_tables)
+    )
+  )
+
+stopifnot(
+  nrow(final_project_validation_summary) == 97L,
+  nrow(final_project_validation_counts) == 8L,
+  sum(
+    final_project_validation_counts$validation_checks
+  ) == nrow(final_project_validation_summary),
+  sum(
+    final_project_validation_counts$passed_checks
+  ) == nrow(final_project_validation_summary),
+  all(
+    final_project_validation_counts$failed_checks == 0L
+  ),
+  !anyDuplicated(
+    final_project_validation_summary[
+      c("section", "validation")
+    ]
+  )
+)
+
+cat("Combined final project validation checks passed.\n")
+
+print(
+  final_project_validation_counts,
+  n = Inf,
+  width = Inf
+)
+
+final_project_summary <- tibble::tibble(
+  distribution_families =
+    report_overall_summary$distribution_families,
+  distribution_settings =
+    report_overall_summary$distribution_settings,
+  initial_scenarios =
+    report_overall_summary$initial_scenarios,
+  extension_scenarios =
+    report_overall_summary$extension_scenarios,
+  total_scenarios =
+    report_overall_summary$total_scenarios,
+  minimum_sample_size =
+    report_overall_summary$minimum_sample_size,
+  maximum_sample_size =
+    report_overall_summary$maximum_sample_size,
+  initial_replications =
+    refinement_efficiency_results$initial_replications,
+  additional_replications =
+    refinement_efficiency_results$additional_replications,
+  total_replications =
+    report_overall_summary$total_replications,
+  refined_scenarios =
+    overall_refinement_results$refined_scenarios,
+  unrefined_scenarios =
+    overall_refinement_results$unrefined_scenarios,
+  fully_classified_scenarios =
+    report_overall_summary$fully_classified_scenarios,
+  remaining_uncertain_scenarios =
+    report_overall_summary$remaining_uncertain_scenarios,
+  resolved_scenarios =
+    overall_refinement_results$resolved_scenarios,
+  uncertainty_resolution_rate =
+    overall_refinement_results$resolution_rate,
+  saved_replications =
+    refinement_efficiency_results$saved_replications,
+  relative_replication_savings =
+    refinement_efficiency_results$relative_replication_savings,
+  accuracy_thresholds =
+    guideline_table_summary$accuracy_thresholds,
+  guideline_entries =
+    guideline_table_summary$complete_guideline_entries,
+  nominal_coverage =
+    coverage_results_overall_summary$nominal_coverage,
+  mean_coverage =
+    coverage_results_overall_summary$mean_coverage,
+  near_nominal_scenarios =
+    coverage_results_overall_summary$near_nominal_scenarios,
+  opposite_tail_error_scenarios =
+    coverage_tail_cancellation_summary$
+      opposite_tail_error_scenarios,
+  near_nominal_cancellation_scenarios =
+    coverage_tail_cancellation_summary$
+      near_nominal_cancellation_scenarios,
+  total_figures =
+    visualization_overall_summary$total_figures,
+  total_figure_panels =
+    visualization_overall_summary$total_panels,
+  statistical_result_tables =
+    statistical_results_overall_summary$
+      statistical_result_tables,
+  statistical_csv_files =
+    statistical_results_overall_summary$
+      exported_csv_files,
+  replayed_scenarios =
+    reproducibility_replay_summary$replayed_scenarios,
+  full_simulation_replays =
+    reproducibility_replay_summary$full_replays,
+  partial_simulation_replays =
+    reproducibility_replay_summary$partial_replays,
+  replayed_draws =
+    reproducibility_replay_summary$total_replayed_draws,
+  validation_checks =
+    nrow(final_project_validation_summary),
+  passed_validation_checks =
+    sum(final_project_validation_summary$result == "Passed"),
+  failed_validation_checks =
+    sum(final_project_validation_summary$result != "Passed"),
+  pre_export_project_files =
+    project_file_inventory_summary$total_files,
+  pre_export_github_files =
+    project_file_inventory_summary$github_files,
+  local_only_checkpoint_files =
+    project_file_inventory_summary$local_only_files
+)
+
+stopifnot(
+  nrow(final_project_summary) == 1L,
+  !anyNA(final_project_summary),
+  final_project_summary$initial_scenarios +
+    final_project_summary$extension_scenarios ==
+    final_project_summary$total_scenarios,
+  final_project_summary$refined_scenarios +
+    final_project_summary$unrefined_scenarios ==
+    final_project_summary$total_scenarios,
+  final_project_summary$initial_replications +
+    final_project_summary$additional_replications ==
+    final_project_summary$total_replications,
+  final_project_summary$total_replications ==
+    sum(final_summary$B),
+  final_project_summary$total_replications ==
+    sum(lengths(final_draws)),
+  final_project_summary$fully_classified_scenarios +
+    final_project_summary$remaining_uncertain_scenarios ==
+    final_project_summary$total_scenarios,
+  final_project_summary$guideline_entries ==
+    final_project_summary$distribution_settings *
+    final_project_summary$accuracy_thresholds * 3L,
+  final_project_summary$full_simulation_replays +
+    final_project_summary$partial_simulation_replays ==
+    final_project_summary$replayed_scenarios,
+  final_project_summary$passed_validation_checks ==
+    final_project_summary$validation_checks,
+  final_project_summary$failed_validation_checks == 0L,
+  final_project_summary$pre_export_github_files +
+    final_project_summary$local_only_checkpoint_files ==
+    final_project_summary$pre_export_project_files
+)
+
+cat("Final project summary consistency checks passed.\n")
+
+print(
+  final_project_summary,
+  width = Inf
+)
+
+final_validation_directory <- file.path(
+  "results",
+  "validation"
+)
+
+dir.create(
+  final_validation_directory,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+stopifnot(
+  dir.exists(final_validation_directory)
+)
+
+final_project_export_tables <- list(
+  overall_project_validation_summary =
+    overall_project_validation_summary,
+  reproducibility_rng_configuration =
+    reproducibility_rng_configuration,
+  reproducibility_stream_summary =
+    reproducibility_stream_summary,
+  reproducibility_checkpoint_summary =
+    reproducibility_checkpoint_summary,
+  reproducibility_replay_details =
+    reproducibility_replay_details,
+  reproducibility_replay_summary =
+    reproducibility_replay_summary,
+  reproducibility_validation_summary =
+    reproducibility_validation_summary,
+  computational_environment_summary =
+    computational_environment_summary,
+  computational_package_versions =
+    computational_package_versions,
+  computational_environment_comparison =
+    computational_environment_comparison,
+  computational_environment_validation_summary =
+    computational_environment_validation_summary,
+  project_file_inventory =
+    project_file_inventory,
+  project_file_category_summary =
+    project_file_category_summary,
+  project_file_inventory_summary =
+    project_file_inventory_summary,
+  project_file_inventory_validation_summary =
+    project_file_inventory_validation_summary,
+  final_project_validation_summary =
+    final_project_validation_summary,
+  final_project_validation_counts =
+    final_project_validation_counts,
+  final_project_summary =
+    final_project_summary
+)
+
+stopifnot(
+  length(final_project_export_tables) == 18L,
+  !anyDuplicated(names(final_project_export_tables)),
+  all(vapply(
+    final_project_export_tables,
+    function(x) {
+      is.data.frame(x) &&
+        nrow(x) > 0L &&
+        ncol(x) > 0L
+    },
+    logical(1)
+  ))
+)
+
+cat("Final project export table completeness checks passed.\n")
+
+final_project_export_paths <- file.path(
+  final_validation_directory,
+  paste0(
+    names(final_project_export_tables),
+    ".csv"
+  )
+)
+
+final_project_export_validation <- logical(
+  length(final_project_export_tables)
+)
+
+for (i in seq_along(final_project_export_tables)) {
+  export_table <- as.data.frame(
+    final_project_export_tables[[i]]
+  )
+
+  export_table[] <- lapply(
+    export_table,
+    function(x) {
+      if (is.factor(x)) {
+        as.character(x)
+      } else {
+        x
+      }
+    }
+  )
+
+  export_path <- final_project_export_paths[i]
+
+  write.csv(
+    export_table,
+    file = export_path,
+    row.names = FALSE,
+    fileEncoding = "UTF-8"
+  )
+
+  reloaded_table <- read.csv(
+    export_path,
+    stringsAsFactors = FALSE,
+    check.names = FALSE,
+    colClasses = vapply(
+      export_table,
+      function(x) class(x)[1L],
+      character(1)
+    ),
+    fileEncoding = "UTF-8"
+  )
+
+  final_project_export_validation[i] <-
+    identical(
+      dim(export_table),
+      dim(reloaded_table)
+    ) &&
+    identical(
+      names(export_table),
+      names(reloaded_table)
+    ) &&
+    isTRUE(all.equal(
+      export_table,
+      reloaded_table,
+      tolerance = 1e-12,
+      check.attributes = FALSE
+    ))
+}
+
+stopifnot(
+  all(file.exists(final_project_export_paths)),
+  all(file.info(final_project_export_paths)$size > 0),
+  all(final_project_export_validation)
+)
+
+cat("All final project result tables successfully exported.\n")
+cat("Final project CSV reloading checks passed.\n")
+
+final_project_export_summary <- tibble::tibble(
+  table = names(final_project_export_tables),
+  rows = vapply(
+    final_project_export_tables,
+    nrow,
+    integer(1)
+  ),
+  columns = vapply(
+    final_project_export_tables,
+    ncol,
+    integer(1)
+  ),
+  file = final_project_export_paths,
+  size_mb =
+    file.info(final_project_export_paths)$size / 1024^2,
+  validation_passed =
+    final_project_export_validation
+)
+
+stopifnot(
+  nrow(final_project_export_summary) == 18L,
+  !anyDuplicated(final_project_export_summary$file),
+  all(final_project_export_summary$rows > 0L),
+  all(final_project_export_summary$columns > 0L),
+  all(final_project_export_summary$size_mb > 0),
+  all(final_project_export_summary$validation_passed)
+)
+
+final_project_export_summary_file <- file.path(
+  final_validation_directory,
+  "final_project_export_summary.csv"
+)
+
+write.csv(
+  final_project_export_summary,
+  file = final_project_export_summary_file,
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+final_project_export_summary_reloaded <- read.csv(
+  final_project_export_summary_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE,
+  colClasses = vapply(
+    final_project_export_summary,
+    function(x) class(x)[1L],
+    character(1)
+  ),
+  fileEncoding = "UTF-8"
+)
+
+stopifnot(
+  identical(
+    dim(final_project_export_summary),
+    dim(final_project_export_summary_reloaded)
+  ),
+  identical(
+    names(final_project_export_summary),
+    names(final_project_export_summary_reloaded)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(final_project_export_summary),
+    final_project_export_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+final_project_saved_files <- c(
+  final_project_export_paths,
+  final_project_export_summary_file
+)
+
+stopifnot(
+  length(final_project_saved_files) == 19L,
+  !anyDuplicated(final_project_saved_files),
+  all(file.exists(final_project_saved_files)),
+  all(file.info(final_project_saved_files)$size > 0),
+  !any(
+    final_project_saved_files %in%
+      project_file_inventory$file
+  )
+)
+
+final_project_completion_summary <- tibble::tibble(
+  distribution_families =
+    final_project_summary$distribution_families,
+  distribution_settings =
+    final_project_summary$distribution_settings,
+  simulation_scenarios =
+    final_project_summary$total_scenarios,
+  total_replications =
+    final_project_summary$total_replications,
+  guideline_entries =
+    final_project_summary$guideline_entries,
+  total_figures =
+    final_project_summary$total_figures,
+  validation_checks =
+    final_project_summary$validation_checks,
+  passed_validation_checks =
+    final_project_summary$passed_validation_checks,
+  failed_validation_checks =
+    final_project_summary$failed_validation_checks,
+  section12_exported_csv_files =
+    length(final_project_saved_files),
+  section12_validated_csv_files =
+    sum(final_project_export_validation) + 1L,
+  section12_export_size_mb =
+    sum(
+      file.info(final_project_saved_files)$size
+    ) / 1024^2,
+  inventoried_project_files_after_export =
+    final_project_summary$pre_export_project_files +
+    length(final_project_saved_files),
+  intended_github_files_after_export =
+    final_project_summary$pre_export_github_files +
+    length(final_project_saved_files),
+  local_only_checkpoint_files =
+    final_project_summary$local_only_checkpoint_files
+)
+
+stopifnot(
+  final_project_completion_summary$
+    section12_exported_csv_files ==
+    final_project_completion_summary$
+      section12_validated_csv_files,
+  final_project_completion_summary$
+    inventoried_project_files_after_export ==
+    final_project_completion_summary$
+      intended_github_files_after_export +
+    final_project_completion_summary$
+      local_only_checkpoint_files,
+  final_project_completion_summary$
+    validation_checks ==
+    final_project_completion_summary$
+      passed_validation_checks,
+  final_project_completion_summary$
+    failed_validation_checks == 0L
+)
+
+cat("Final project export summary checks passed.\n")
+cat("Final project completion accounting checks passed.\n")
+
+final_project_completion_validation_summary <-
+  tibble::tibble(
+    validation = c(
+      "Combined final project validation",
+      "Final project summary consistency",
+      "Final project export table completeness",
+      "Final project CSV export",
+      "Final project CSV reloading",
+      "Final project export summary",
+      "Final project completion accounting"
+    ),
+    result = rep("Passed", 7L)
+  )
+
+print(
+  final_project_export_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  final_project_completion_summary,
+  width = Inf
+)
+
+print(
+  final_project_completion_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Final project summary successfully constructed.\n")
+cat("Final project validation and reproducibility documentation successfully saved.\n")
+cat("All final project result files successfully saved and validated.\n")
+cat("Section 12: Final Project Validation and Reproducibility successfully completed.\n")
+cat("DATASCI 506 Final Project computational workflow successfully completed.\n")
+```
 
 
 

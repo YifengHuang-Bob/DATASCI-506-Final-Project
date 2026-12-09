@@ -1,0 +1,58 @@
+"category","file","extension","github_inclusion","file_exists","size_bytes","size_mb"
+"Simulation and guideline checkpoints","results/raw/main_simulation.rds","rds",FALSE,TRUE,10731498,10.234354019165
+"Simulation and guideline checkpoints","results/raw/refined_simulation.rds","rds",FALSE,TRUE,47527758,45.3260021209717
+"Simulation and guideline checkpoints","results/raw/extension_simulation.rds","rds",FALSE,TRUE,1875302,1.78842735290527
+"Simulation and guideline checkpoints","results/raw/final_simulation.rds","rds",FALSE,TRUE,49416697,47.1274347305298
+"Simulation and guideline checkpoints","results/raw/sample_size_guidelines.rds","rds",FALSE,TRUE,2402,0.00229072570800781
+"Statistical and simulation results","results/summary/main_simulation_summary.csv","csv",TRUE,TRUE,41557,0.0396318435668945
+"Statistical and simulation results","results/summary/refined_simulation_summary.csv","csv",TRUE,TRUE,43193,0.0411920547485352
+"Statistical and simulation results","results/summary/refinement_comparison.csv","csv",TRUE,TRUE,27365,0.026097297668457
+"Statistical and simulation results","results/summary/extension_simulation_summary.csv","csv",TRUE,TRUE,2248,0.00214385986328125
+"Statistical and simulation results","results/summary/extension_refinement_comparison.csv","csv",TRUE,TRUE,1425,0.00135898590087891
+"Statistical and simulation results","results/summary/cumulative_simulation_summary.csv","csv",TRUE,TRUE,315,0.000300407409667969
+"Statistical and simulation results","results/summary/final_simulation_summary.csv","csv",TRUE,TRUE,45168,0.0430755615234375
+"Statistical and simulation results","results/summary/final_refinement_comparison.csv","csv",TRUE,TRUE,28552,0.0272293090820312
+"Statistical and simulation results","results/summary/final_validation_summary.csv","csv",TRUE,TRUE,473,0.000451087951660156
+"Statistical and simulation results","results/summary/sample_size_guidelines.csv","csv",TRUE,TRUE,2196,0.00209426879882812
+"Statistical and simulation results","results/summary/guideline_comparison_summary.csv","csv",TRUE,TRUE,225,0.000214576721191406
+"Statistical and simulation results","results/summary/guideline_validation_summary.csv","csv",TRUE,TRUE,514,0.000490188598632812
+"Statistical and simulation results","results/summary/visualization_summary.csv","csv",TRUE,TRUE,966,0.000921249389648438
+"Statistical and simulation results","results/summary/visualization_validation_summary.csv","csv",TRUE,TRUE,278,0.000265121459960938
+"Statistical and simulation results","results/summary/report_overall_summary.csv","csv",TRUE,TRUE,391,0.000372886657714844
+"Statistical and simulation results","results/summary/report_family_summary.csv","csv",TRUE,TRUE,819,0.000781059265136719
+"Statistical and simulation results","results/summary/report_accuracy_summary.csv","csv",TRUE,TRUE,429,0.000409126281738281
+"Statistical and simulation results","results/summary/report_family_accuracy_summary.csv","csv",TRUE,TRUE,1312,0.001251220703125
+"Statistical and simulation results","results/summary/complete_guideline_table.csv","csv",TRUE,TRUE,1084,0.00103378295898438
+"Statistical and simulation results","results/summary/report_guideline_table.csv","csv",TRUE,TRUE,780,0.000743865966796875
+"Statistical and simulation results","results/summary/guideline_redundancy_summary.csv","csv",TRUE,TRUE,158,0.000150680541992188
+"Statistical and simulation results","results/summary/guideline_range_summary.csv","csv",TRUE,TRUE,184,0.00017547607421875
+"Statistical and simulation results","results/summary/guideline_table_summary.csv","csv",TRUE,TRUE,275,0.000262260437011719
+"Statistical and simulation results","results/summary/rule_evaluation_details.csv","csv",TRUE,TRUE,7526,0.00717735290527344
+"Statistical and simulation results","results/summary/rule_evaluation_summary.csv","csv",TRUE,TRUE,516,0.000492095947265625
+"Statistical and simulation results","results/summary/rule_family_summary.csv","csv",TRUE,TRUE,712,0.00067901611328125
+"Statistical and simulation results","results/summary/rule_unsupported_settings.csv","csv",TRUE,TRUE,1585,0.00151157379150391
+"Statistical and simulation results","results/summary/coverage_results_overall_summary.csv","csv",TRUE,TRUE,430,0.000410079956054688
+"Statistical and simulation results","results/summary/coverage_results_family_summary.csv","csv",TRUE,TRUE,1002,0.000955581665039062
+"Statistical and simulation results","results/summary/coverage_accuracy_comparison_summary.csv","csv",TRUE,TRUE,505,0.000481605529785156
+"Statistical and simulation results","results/summary/coverage_tail_cancellation_summary.csv","csv",TRUE,TRUE,482,0.000459671020507812
+"Statistical and simulation results","results/summary/coverage_cancellation_report_examples.csv","csv",TRUE,TRUE,899,0.000857353210449219
+"Statistical and simulation results","results/summary/overall_refinement_results.csv","csv",TRUE,TRUE,500,0.000476837158203125
+"Statistical and simulation results","results/summary/dkw_refinement_results.csv","csv",TRUE,TRUE,357,0.000340461730957031
+"Statistical and simulation results","results/summary/refinement_transition_summary.csv","csv",TRUE,TRUE,712,0.00067901611328125
+"Statistical and simulation results","results/summary/threshold_refinement_results.csv","csv",TRUE,TRUE,639,0.000609397888183594
+"Statistical and simulation results","results/summary/family_refinement_results.csv","csv",TRUE,TRUE,1083,0.00103282928466797
+"Statistical and simulation results","results/summary/refinement_efficiency_results.csv","csv",TRUE,TRUE,393,0.000374794006347656
+"Statistical and simulation results","results/summary/statistical_results_validation_summary.csv","csv",TRUE,TRUE,1801,0.00171756744384766
+"Statistical and simulation results","results/summary/statistical_results_export_summary.csv","csv",TRUE,TRUE,3034,0.00289344787597656
+"Visualization figures","figures/kolmogorov_distance_convergence.pdf","pdf",TRUE,TRUE,14641,0.0139627456665039
+"Visualization figures","figures/kolmogorov_distance_uncertainty.pdf","pdf",TRUE,TRUE,19961,0.0190362930297852
+"Visualization figures","figures/ci_coverage_convergence.pdf","pdf",TRUE,TRUE,14491,0.013819694519043
+"Visualization figures","figures/tail_noncoverage_convergence.pdf","pdf",TRUE,TRUE,24632,0.0234909057617188
+"Visualization figures","figures/accuracy_classification_heatmap.pdf","pdf",TRUE,TRUE,9905,0.00944614410400391
+"Visualization figures","figures/sample_size_guidelines.pdf","pdf",TRUE,TRUE,10015,0.00955104827880859
+"Visualization figures","figures/monte_carlo_uncertainty_reduction.pdf","pdf",TRUE,TRUE,4750,0.00452995300292969
+"Visualization figures","figures/monte_carlo_refinement_classification.pdf","pdf",TRUE,TRUE,5382,0.00513267517089844
+"Computational environment documentation","results/summary/computational_session_info.txt","txt",TRUE,TRUE,3373,0.00321674346923828
+"Project source and configuration","final_project.qmd","qmd",TRUE,TRUE,268723,0.256274223327637
+"Project source and configuration","DATASCI-506-Final-Project.Rproj","Rproj",TRUE,TRUE,218,0.000207901000976562
+"Project source and configuration",".gitignore","gitignore",TRUE,TRUE,57,5.43594360351562e-05

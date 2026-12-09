@@ -1,0 +1,4 @@
+"stream_type","original_states","reconstructed_states","identical_reconstruction"
+"Main RNG streams",266,266,TRUE
+"Refinement RNG substreams",266,266,TRUE
+"Validation RNG stream",1,1,TRUE

@@ -1,0 +1,2 @@
+"checkpoint_file","simulation_scenarios","saved_draws","configuration_identical","rng_streams_identical","simulation_draws_identical","statistical_results_identical","checkpoint_size_mb"
+"results/raw/final_simulation.rds",198,8380000,TRUE,TRUE,TRUE,TRUE,47.1274347305298

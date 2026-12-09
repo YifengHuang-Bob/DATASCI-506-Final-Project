@@ -1,0 +1,5 @@
+"component","original_value","current_value","identical_environment"
+"R version","R version 4.6.1 (2026-06-24 ucrt)","R version 4.6.1 (2026-06-24 ucrt)",TRUE
+"R platform","x86_64-w64-mingw32","x86_64-w64-mingw32",TRUE
+"R architecture","x86_64","x86_64",TRUE
+"Operating system","Windows 11 x64 (build 26300)","Windows 11 x64 (build 26300)",TRUE

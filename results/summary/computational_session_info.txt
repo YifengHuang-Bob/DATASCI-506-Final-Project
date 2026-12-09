@@ -1,0 +1,100 @@
+DATASCI 506 Final Project
+How Large Is Large Enough for the Central Limit Theorem?
+
+Original Simulation Environment
+===============================
+R version 4.6.1 (2026-06-24 ucrt)
+Platform: x86_64-w64-mingw32/x64
+Running under: Windows 11 x64 (build 26300)
+
+Matrix products: default
+  LAPACK version 3.12.1
+
+Random number generation:
+ RNG:     L'Ecuyer-CMRG 
+ Normal:  Inversion 
+ Sample:  Rejection 
+ 
+locale:
+[1] LC_COLLATE=Chinese (Simplified)_China.utf8 
+[2] LC_CTYPE=Chinese (Simplified)_China.utf8   
+[3] LC_MONETARY=Chinese (Simplified)_China.utf8
+[4] LC_NUMERIC=C                               
+[5] LC_TIME=Chinese (Simplified)_China.utf8    
+
+time zone: America/New_York
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods  
+[7] base     
+
+other attached packages:
+[1] tidyr_1.3.2   dplyr_1.2.1   ggplot2_4.0.3
+
+loaded via a namespace (and not attached):
+ [1] vctrs_0.7.3        cli_3.6.6          knitr_1.51        
+ [4] rlang_1.3.0        xfun_0.60          otel_0.2.0        
+ [7] purrr_1.2.2        generics_0.1.4     S7_0.2.2          
+[10] glue_1.8.1         scales_1.4.0       grid_4.6.1        
+[13] evaluate_1.0.5     tibble_3.3.1       lifecycle_1.0.5   
+[16] compiler_4.6.1     RColorBrewer_1.1-3 pkgconfig_2.0.3   
+[19] rstudioapi_0.19.0  farver_2.1.2       R6_2.6.1          
+[22] utf8_1.2.6         tidyselect_1.2.1   parallel_4.6.1    
+[25] pillar_1.11.1      magrittr_2.0.5     tools_4.6.1       
+[28] withr_3.0.3        gtable_0.3.6      
+
+Current Computational Environment
+=================================
+R version 4.6.1 (2026-06-24 ucrt)
+Platform: x86_64-w64-mingw32/x64
+Running under: Windows 11 x64 (build 26300)
+
+Matrix products: default
+  LAPACK version 3.12.1
+
+Random number generation:
+ RNG:     L'Ecuyer-CMRG 
+ Normal:  Inversion 
+ Sample:  Rejection 
+ 
+locale:
+[1] LC_COLLATE=Chinese (Simplified)_China.utf8 
+[2] LC_CTYPE=Chinese (Simplified)_China.utf8   
+[3] LC_MONETARY=Chinese (Simplified)_China.utf8
+[4] LC_NUMERIC=C                               
+[5] LC_TIME=Chinese (Simplified)_China.utf8    
+
+time zone: America/New_York
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods  
+[7] base     
+
+other attached packages:
+[1] tidyr_1.3.2   dplyr_1.2.1   ggplot2_4.0.3
+
+loaded via a namespace (and not attached):
+ [1] vctrs_0.7.3        cli_3.6.6          knitr_1.51        
+ [4] rlang_1.3.0        xfun_0.60          otel_0.2.0        
+ [7] purrr_1.2.2        generics_0.1.4     textshaping_1.0.5 
+[10] S7_0.2.2           labeling_0.4.3     glue_1.8.1        
+[13] ragg_1.5.2         scales_1.4.0       grid_4.6.1        
+[16] evaluate_1.0.5     tibble_3.3.1       lifecycle_1.0.5   
+[19] compiler_4.6.1     RColorBrewer_1.1-3 pkgconfig_2.0.3   
+[22] rstudioapi_0.19.0  systemfonts_1.3.2  farver_2.1.2      
+[25] R6_2.6.1           utf8_1.2.6         tidyselect_1.2.1  
+[28] parallel_4.6.1     pillar_1.11.1      magrittr_2.0.5    
+[31] tools_4.6.1        withr_3.0.3        gtable_0.3.6      
+
+Quarto Version
+==============
+1.10.18
+
+Random Number Generation Configuration
+======================================
+Master seed: 506
+RNG algorithm: L'Ecuyer-CMRG
+Normal generator: Inversion
+Sampling method: Rejection
