@@ -1,0 +1,20 @@
+"Distribution","Setting","Empirical (0.05)","Stable (0.05)","Empirical (0.02)","Stable (0.02)"
+"Normal","N(0, 1)",5,5,5,5
+"Gamma","k = 0.5",20,30,200,200
+"Gamma","k = 1",10,20,50,200
+"Gamma","k = 2",5,5,30,100
+"Student's t","df = 3",5,10,50,200
+"Student's t","df = 5",5,5,5,10
+"Student's t","df = 10",5,5,5,5
+"Bernoulli","p = 0.1",500,500,2000,5000
+"Bernoulli","p = 0.3",100,200,1000,2000
+"Bernoulli","p = 0.5",100,200,500,2000
+"Log-normal","s = 0.5",10,10,50,100
+"Log-normal","s = 1",50,100,500,1000
+"Log-normal","s = 1.5",1000,2000,20000,20000
+"Poisson","lambda = 0.5",100,100,500,2000
+"Poisson","lambda = 2",20,20,100,500
+"Poisson","lambda = 10",5,5,20,50
+"Normal Mixture","a = 1",5,5,5,5
+"Normal Mixture","a = 2",5,5,5,5
+"Normal Mixture","a = 4",5,5,10,10

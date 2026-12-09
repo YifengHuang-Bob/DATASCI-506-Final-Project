@@ -8142,6 +8142,2630 @@ cat("All visualization results successfully validated and summarized.\n")
 
 
 
+# 11. Statistical Results and Report Tables
+
+## 11.1 Overall Simulation Results
+
+```{r}
+report_overall_summary <- final_summary |>
+  summarise(
+    distribution_families = n_distinct(family),
+    distribution_settings = n_distinct(distribution_id),
+    initial_scenarios = sum(stage == "initial"),
+    extension_scenarios = sum(stage == "extension"),
+    total_scenarios = n(),
+    scenarios_B_main = sum(B == B_main),
+    scenarios_B_refined = sum(B == B_refined),
+    total_replications = sum(B),
+    remaining_uncertain_scenarios = sum(any_uncertain),
+    fully_classified_scenarios = sum(!any_uncertain),
+    remaining_uncertain_rate = mean(any_uncertain),
+    minimum_sample_size = min(n),
+    maximum_sample_size = max(n),
+    sample_size_levels = n_distinct(n)
+  )
+
+stopifnot(
+  isTRUE(all.equal(
+    report_overall_summary |>
+      select(all_of(names(cumulative_simulation_summary))),
+    cumulative_simulation_summary,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  )),
+  report_overall_summary$minimum_sample_size ==
+    min(final_grid$n),
+  report_overall_summary$maximum_sample_size ==
+    max(final_grid$n),
+  report_overall_summary$total_replications ==
+    sum(lengths(final_draws))
+)
+
+cat("Overall simulation summary checks passed.\n")
+
+print(
+  report_overall_summary,
+  width = Inf
+)
+
+report_family_summary <- final_summary |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    n_scenarios = n(),
+    minimum_n = min(n),
+    maximum_n = max(n),
+    refined_scenarios = sum(was_refined),
+    total_replications = sum(B),
+    uncertain_scenarios = sum(any_uncertain),
+    fully_classified_scenarios = sum(!any_uncertain),
+    minimum_kd = min(kd),
+    maximum_kd = max(kd),
+    .groups = "drop"
+  ) |>
+  mutate(
+    uncertain_rate =
+      uncertain_scenarios / n_scenarios
+  ) |>
+  arrange(
+    match(family, plot_family_levels)
+  )
+
+stopifnot(
+  nrow(report_family_summary) ==
+    report_overall_summary$distribution_families,
+  sum(report_family_summary$n_settings) ==
+    report_overall_summary$distribution_settings,
+  sum(report_family_summary$n_scenarios) ==
+    report_overall_summary$total_scenarios,
+  sum(report_family_summary$refined_scenarios) ==
+    report_overall_summary$scenarios_B_refined,
+  sum(report_family_summary$total_replications) ==
+    report_overall_summary$total_replications,
+  sum(report_family_summary$uncertain_scenarios) ==
+    report_overall_summary$remaining_uncertain_scenarios,
+  sum(report_family_summary$fully_classified_scenarios) ==
+    report_overall_summary$fully_classified_scenarios,
+  min(report_family_summary$minimum_kd) ==
+    min(final_summary$kd),
+  max(report_family_summary$maximum_kd) ==
+    max(final_summary$kd),
+  all(
+    report_family_summary$uncertain_scenarios +
+      report_family_summary$fully_classified_scenarios ==
+      report_family_summary$n_scenarios
+  )
+)
+
+cat("Distribution family summary checks passed.\n")
+
+print(
+  report_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+report_accuracy_data <- final_summary |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    dkw_lower,
+    dkw_upper,
+    all_of(status_columns)
+  ) |>
+  tidyr::pivot_longer(
+    cols = all_of(status_columns),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  mutate(
+    threshold = as.numeric(threshold),
+    empirical_pass = kd <= threshold,
+    dkw_pass = status == "Pass"
+  )
+
+stopifnot(
+  nrow(report_accuracy_data) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  !anyDuplicated(
+    report_accuracy_data[c("scenario_id", "threshold")]
+  ),
+  !anyNA(report_accuracy_data$status),
+  all(
+    report_accuracy_data$status %in%
+      c("Pass", "Fail", "Uncertain")
+  ),
+  all(
+    report_accuracy_data$dkw_pass ==
+      (report_accuracy_data$dkw_upper <=
+         report_accuracy_data$threshold)
+  ),
+  all(
+    !report_accuracy_data$dkw_pass |
+      report_accuracy_data$empirical_pass
+  )
+)
+
+cat("Statistical accuracy data checks passed.\n")
+
+report_family_accuracy_summary <- report_accuracy_data |>
+  group_by(family, threshold) |>
+  summarise(
+    total_scenarios = n(),
+    empirical_pass_scenarios = sum(empirical_pass),
+    pass_scenarios = sum(status == "Pass"),
+    uncertain_scenarios = sum(status == "Uncertain"),
+    fail_scenarios = sum(status == "Fail"),
+    .groups = "drop"
+  ) |>
+  mutate(
+    empirical_pass_rate =
+      empirical_pass_scenarios / total_scenarios,
+    pass_rate =
+      pass_scenarios / total_scenarios,
+    uncertain_rate =
+      uncertain_scenarios / total_scenarios,
+    fail_rate =
+      fail_scenarios / total_scenarios
+  ) |>
+  arrange(
+    match(family, plot_family_levels),
+    desc(threshold)
+  )
+
+stopifnot(
+  nrow(report_family_accuracy_summary) ==
+    n_distinct(final_summary$family) *
+      length(accuracy_thresholds),
+  all(
+    report_family_accuracy_summary$pass_scenarios +
+      report_family_accuracy_summary$uncertain_scenarios +
+      report_family_accuracy_summary$fail_scenarios ==
+      report_family_accuracy_summary$total_scenarios
+  ),
+  all(
+    report_family_accuracy_summary$empirical_pass_scenarios >=
+      report_family_accuracy_summary$pass_scenarios
+  ),
+  all(
+    abs(
+      report_family_accuracy_summary$pass_rate +
+        report_family_accuracy_summary$uncertain_rate +
+        report_family_accuracy_summary$fail_rate - 1
+    ) < 1e-12
+  )
+)
+
+cat("Family-specific accuracy summary checks passed.\n")
+
+report_accuracy_summary <- report_family_accuracy_summary |>
+  group_by(threshold) |>
+  summarise(
+    total_scenarios = sum(total_scenarios),
+    empirical_pass_scenarios =
+      sum(empirical_pass_scenarios),
+    pass_scenarios = sum(pass_scenarios),
+    uncertain_scenarios = sum(uncertain_scenarios),
+    fail_scenarios = sum(fail_scenarios),
+    .groups = "drop"
+  ) |>
+  mutate(
+    empirical_pass_rate =
+      empirical_pass_scenarios / total_scenarios,
+    pass_rate =
+      pass_scenarios / total_scenarios,
+    uncertain_rate =
+      uncertain_scenarios / total_scenarios,
+    fail_rate =
+      fail_scenarios / total_scenarios,
+    fully_classified_rate =
+      (pass_scenarios + fail_scenarios) /
+        total_scenarios
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  nrow(report_accuracy_summary) ==
+    length(accuracy_thresholds),
+  all(
+    report_accuracy_summary$total_scenarios ==
+      nrow(final_summary)
+  ),
+  all(
+    report_accuracy_summary$pass_scenarios +
+      report_accuracy_summary$uncertain_scenarios +
+      report_accuracy_summary$fail_scenarios ==
+      report_accuracy_summary$total_scenarios
+  ),
+  all(
+    report_accuracy_summary$empirical_pass_scenarios >=
+      report_accuracy_summary$pass_scenarios
+  ),
+  all(
+    abs(
+      report_accuracy_summary$fully_classified_rate +
+        report_accuracy_summary$uncertain_rate - 1
+    ) < 1e-12
+  )
+)
+
+for (threshold in accuracy_thresholds) {
+  status_column <- paste0("status_", threshold)
+
+  threshold_result <- report_accuracy_summary |>
+    filter(.data$threshold == .env$threshold)
+
+  stopifnot(
+    nrow(threshold_result) == 1L,
+    threshold_result$empirical_pass_scenarios ==
+      sum(final_summary$kd <= threshold),
+    threshold_result$pass_scenarios ==
+      sum(final_summary[[status_column]] == "Pass"),
+    threshold_result$uncertain_scenarios ==
+      sum(final_summary[[status_column]] == "Uncertain"),
+    threshold_result$fail_scenarios ==
+      sum(final_summary[[status_column]] == "Fail")
+  )
+}
+
+cat("Overall accuracy summary checks passed.\n")
+
+print(
+  report_accuracy_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  report_family_accuracy_summary,
+  n = Inf,
+  width = Inf
+)
+
+report_overall_validation_summary <- tibble::tibble(
+  validation = c(
+    "Overall simulation summary",
+    "Distribution family summary",
+    "Statistical accuracy data",
+    "Family-specific accuracy summary",
+    "Overall accuracy summary"
+  ),
+  result = rep("Passed", 5L)
+)
+
+print(
+  report_overall_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All overall statistical results successfully summarized and validated.\n")
+```
+
+## 11.2 Sample Size Guidelines Table
+
+```{r}
+complete_guideline_table <- sample_size_guidelines |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    threshold,
+    empirical_min_n,
+    dkw_min_n,
+    stable_min_n
+  ) |>
+  mutate(
+    threshold = sprintf("%.2f", threshold)
+  ) |>
+  tidyr::pivot_wider(
+    names_from = threshold,
+    values_from = c(
+      empirical_min_n,
+      dkw_min_n,
+      stable_min_n
+    ),
+    names_glue = "{.value}_{threshold}"
+  ) |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    empirical_min_n_0.05,
+    dkw_min_n_0.05,
+    stable_min_n_0.05,
+    empirical_min_n_0.02,
+    dkw_min_n_0.02,
+    stable_min_n_0.02
+  ) |>
+  arrange(distribution_id)
+
+stopifnot(
+  nrow(complete_guideline_table) ==
+    nrow(distribution_grid),
+  ncol(complete_guideline_table) ==
+    3L + 3L * length(accuracy_thresholds),
+  !anyDuplicated(
+    complete_guideline_table$distribution_id
+  ),
+  identical(
+    complete_guideline_table$distribution_id,
+    distribution_grid$distribution_id
+  ),
+  identical(
+    complete_guideline_table$family,
+    distribution_grid$family
+  ),
+  identical(
+    complete_guideline_table$setting,
+    distribution_grid$setting
+  )
+)
+
+cat("Complete sample size guideline table structure checks passed.\n")
+
+guideline_metric_columns <- c(
+  "empirical_min_n",
+  "dkw_min_n",
+  "stable_min_n"
+)
+
+for (threshold in accuracy_thresholds) {
+  reference_guidelines <- sample_size_guidelines |>
+    filter(
+      .data$threshold == .env$threshold
+    ) |>
+    arrange(distribution_id)
+
+  stopifnot(
+    identical(
+      complete_guideline_table$distribution_id,
+      reference_guidelines$distribution_id
+    )
+  )
+
+  for (metric in guideline_metric_columns) {
+    table_column <- paste0(
+      metric,
+      "_",
+      sprintf("%.2f", threshold)
+    )
+
+    stopifnot(
+      identical(
+        complete_guideline_table[[table_column]],
+        reference_guidelines[[metric]]
+      )
+    )
+  }
+}
+
+cat("Complete sample size guideline table value checks passed.\n")
+
+complete_guideline_values <- complete_guideline_table |>
+  select(
+    -distribution_id,
+    -family,
+    -setting
+  ) |>
+  as.matrix()
+
+stopifnot(
+  length(complete_guideline_values) ==
+    guideline_construction_summary$guideline_entries,
+  sum(!is.na(complete_guideline_values)) ==
+    guideline_construction_summary$available_guideline_entries,
+  sum(is.na(complete_guideline_values)) ==
+    guideline_construction_summary$unavailable_guideline_entries
+)
+
+cat("Complete sample size guideline entry accounting checks passed.\n")
+
+print(
+  complete_guideline_table,
+  n = Inf,
+  width = Inf
+)
+
+guideline_redundancy_summary <- sample_size_guidelines |>
+  group_by(threshold) |>
+  summarise(
+    total_settings = n(),
+    equal_dkw_and_stable = sum(
+      !is.na(dkw_min_n) &
+        !is.na(stable_min_n) &
+        dkw_min_n == stable_min_n
+    ),
+    stable_larger_than_dkw = sum(
+      !is.na(dkw_min_n) &
+        !is.na(stable_min_n) &
+        stable_min_n > dkw_min_n
+    ),
+    both_unavailable = sum(
+      is.na(dkw_min_n) &
+        is.na(stable_min_n)
+    ),
+    different_availability = sum(
+      xor(
+        is.na(dkw_min_n),
+        is.na(stable_min_n)
+      )
+    ),
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  nrow(guideline_redundancy_summary) ==
+    length(accuracy_thresholds),
+  all(
+    guideline_redundancy_summary$equal_dkw_and_stable +
+      guideline_redundancy_summary$stable_larger_than_dkw +
+      guideline_redundancy_summary$both_unavailable +
+      guideline_redundancy_summary$different_availability ==
+      guideline_redundancy_summary$total_settings
+  )
+)
+
+print(
+  guideline_redundancy_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Guideline redundancy checks passed.\n")
+
+report_guideline_table <- complete_guideline_table |>
+  select(
+    family,
+    setting,
+    empirical_min_n_0.05,
+    stable_min_n_0.05,
+    empirical_min_n_0.02,
+    stable_min_n_0.02
+  ) |>
+  rename(
+    Distribution = family,
+    Setting = setting,
+    `Empirical (0.05)` = empirical_min_n_0.05,
+    `Stable (0.05)` = stable_min_n_0.05,
+    `Empirical (0.02)` = empirical_min_n_0.02,
+    `Stable (0.02)` = stable_min_n_0.02
+  )
+
+stopifnot(
+  nrow(report_guideline_table) ==
+    nrow(complete_guideline_table),
+  ncol(report_guideline_table) == 6L,
+  identical(
+    report_guideline_table$Distribution,
+    complete_guideline_table$family
+  ),
+  identical(
+    report_guideline_table$Setting,
+    complete_guideline_table$setting
+  ),
+  identical(
+    report_guideline_table[["Empirical (0.05)"]],
+    complete_guideline_table$empirical_min_n_0.05
+  ),
+  identical(
+    report_guideline_table[["Stable (0.05)"]],
+    complete_guideline_table$stable_min_n_0.05
+  ),
+  identical(
+    report_guideline_table[["Empirical (0.02)"]],
+    complete_guideline_table$empirical_min_n_0.02
+  ),
+  identical(
+    report_guideline_table[["Stable (0.02)"]],
+    complete_guideline_table$stable_min_n_0.02
+  )
+)
+
+cat("Condensed report guideline table consistency checks passed.\n")
+
+print(
+  report_guideline_table,
+  n = Inf,
+  width = Inf
+)
+
+guideline_range_summary <- sample_size_guidelines |>
+  group_by(threshold) |>
+  summarise(
+    minimum_empirical_n = min(
+      empirical_min_n,
+      na.rm = TRUE
+    ),
+    maximum_empirical_n = max(
+      empirical_min_n,
+      na.rm = TRUE
+    ),
+    minimum_dkw_n = min(
+      dkw_min_n,
+      na.rm = TRUE
+    ),
+    maximum_dkw_n = max(
+      dkw_min_n,
+      na.rm = TRUE
+    ),
+    minimum_stable_n = min(
+      stable_min_n,
+      na.rm = TRUE
+    ),
+    maximum_stable_n = max(
+      stable_min_n,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+print(
+  guideline_range_summary,
+  n = Inf,
+  width = Inf
+)
+
+guideline_table_summary <- tibble::tibble(
+  distribution_families =
+    n_distinct(complete_guideline_table$family),
+  distribution_settings =
+    nrow(complete_guideline_table),
+  accuracy_thresholds =
+    length(accuracy_thresholds),
+  complete_table_rows =
+    nrow(complete_guideline_table),
+  complete_table_columns =
+    ncol(complete_guideline_table),
+  complete_guideline_entries =
+    length(complete_guideline_values),
+  report_table_rows =
+    nrow(report_guideline_table),
+  report_table_columns =
+    ncol(report_guideline_table),
+  report_guideline_entries =
+    nrow(report_guideline_table) * 4L,
+  equal_dkw_and_stable_groups =
+    sum(
+      guideline_redundancy_summary$equal_dkw_and_stable
+    )
+)
+
+stopifnot(
+  guideline_table_summary$distribution_families ==
+    guideline_construction_summary$distribution_families,
+  guideline_table_summary$distribution_settings ==
+    guideline_construction_summary$distribution_settings,
+  guideline_table_summary$complete_guideline_entries ==
+    guideline_construction_summary$guideline_entries,
+  guideline_table_summary$report_guideline_entries ==
+    nrow(sample_size_guidelines) * 2L
+)
+
+guideline_table_validation_summary <- tibble::tibble(
+  validation = c(
+    "Complete guideline table structure",
+    "Complete guideline table value consistency",
+    "Complete guideline entry accounting",
+    "Guideline redundancy consistency",
+    "Condensed report table consistency",
+    "Overall guideline table accounting"
+  ),
+  result = rep("Passed", 6L)
+)
+
+print(
+  guideline_table_summary,
+  width = Inf
+)
+
+print(
+  guideline_table_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("Overall sample size guideline table accounting checks passed.\n")
+cat("Complete sample size guideline table successfully constructed.\n")
+cat("Condensed report guideline table successfully constructed.\n")
+cat("All sample size guideline tables successfully constructed and validated.\n")
+```
+
+## 11.3 Evaluation of the $n \geq 30$ Rule
+
+```{r}
+rule_sample_size <- 30
+
+rule_accuracy_data <- final_summary |>
+  filter(n >= rule_sample_size) |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    dkw_lower,
+    dkw_upper,
+    coverage,
+    all_of(status_columns)
+  ) |>
+  tidyr::pivot_longer(
+    cols = all_of(status_columns),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  mutate(
+    threshold = as.numeric(threshold),
+    empirical_pass = kd <= threshold,
+    dkw_pass = status == "Pass"
+  ) |>
+  arrange(
+    distribution_id,
+    desc(threshold),
+    n
+  )
+
+rule_n30_data <- rule_accuracy_data |>
+  filter(n == rule_sample_size)
+
+stopifnot(
+  nrow(rule_n30_data) ==
+    nrow(distribution_grid) * length(accuracy_thresholds),
+  n_distinct(rule_n30_data$distribution_id) ==
+    nrow(distribution_grid),
+  !anyDuplicated(
+    rule_n30_data[c("distribution_id", "threshold")]
+  ),
+  setequal(
+    rule_n30_data$distribution_id,
+    distribution_grid$distribution_id
+  ),
+  setequal(
+    rule_n30_data$threshold,
+    accuracy_thresholds
+  ),
+  all(
+    rule_accuracy_data$status ==
+      case_when(
+        rule_accuracy_data$dkw_upper <=
+          rule_accuracy_data$threshold ~ "Pass",
+        rule_accuracy_data$dkw_lower >
+          rule_accuracy_data$threshold ~ "Fail",
+        TRUE ~ "Uncertain"
+      )
+  ),
+  all(
+    !rule_accuracy_data$dkw_pass |
+      rule_accuracy_data$empirical_pass
+  )
+)
+
+cat("Sample size rule evaluation data checks passed.\n")
+
+rule_stability_data <- rule_accuracy_data |>
+  group_by(
+    distribution_id,
+    threshold
+  ) |>
+  summarise(
+    n_tested_at_or_above_30 = n(),
+    n_dkw_pass_at_or_above_30 = sum(dkw_pass),
+    n_uncertain_at_or_above_30 =
+      sum(status == "Uncertain"),
+    n_fail_at_or_above_30 =
+      sum(status == "Fail"),
+    maximum_tested_n = max(n),
+    maximum_kd_at_or_above_30 = max(kd),
+    maximum_dkw_upper_at_or_above_30 =
+      max(dkw_upper),
+    stable_dkw_pass = all(dkw_pass),
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(rule_stability_data) ==
+    nrow(rule_n30_data),
+  all(
+    rule_stability_data$n_tested_at_or_above_30 ==
+      rule_stability_data$n_dkw_pass_at_or_above_30 +
+      rule_stability_data$n_uncertain_at_or_above_30 +
+      rule_stability_data$n_fail_at_or_above_30
+  ),
+  sum(rule_stability_data$n_tested_at_or_above_30) ==
+    nrow(rule_accuracy_data),
+  all(
+    rule_stability_data$stable_dkw_pass ==
+      (
+        rule_stability_data$
+          maximum_dkw_upper_at_or_above_30 <=
+          rule_stability_data$threshold
+      )
+  )
+)
+
+cat("Sample size rule stability checks passed.\n")
+
+rule_evaluation_details <- rule_n30_data |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    threshold,
+    n,
+    B,
+    kd,
+    dkw_lower,
+    dkw_upper,
+    coverage,
+    empirical_pass,
+    status,
+    dkw_pass
+  ) |>
+  left_join(
+    rule_stability_data,
+    by = c(
+      "distribution_id",
+      "threshold"
+    )
+  ) |>
+  left_join(
+    sample_size_guidelines |>
+      select(
+        distribution_id,
+        threshold,
+        empirical_min_n,
+        dkw_min_n,
+        stable_min_n
+      ),
+    by = c(
+      "distribution_id",
+      "threshold"
+    )
+  ) |>
+  mutate(
+    guideline_supports_rule =
+      !is.na(stable_min_n) &
+      stable_min_n <= rule_sample_size
+  ) |>
+  arrange(
+    distribution_id,
+    desc(threshold)
+  )
+
+stopifnot(
+  nrow(rule_evaluation_details) ==
+    nrow(sample_size_guidelines),
+  !anyNA(rule_evaluation_details$stable_dkw_pass),
+  !anyNA(
+    rule_evaluation_details$n_tested_at_or_above_30
+  ),
+  !anyDuplicated(
+    rule_evaluation_details[
+      c("distribution_id", "threshold")
+    ]
+  ),
+  all(
+    rule_evaluation_details$stable_dkw_pass ==
+      rule_evaluation_details$guideline_supports_rule
+  ),
+  all(
+    !rule_evaluation_details$stable_dkw_pass |
+      rule_evaluation_details$dkw_pass
+  ),
+  all(
+    !rule_evaluation_details$empirical_pass |
+      (
+        !is.na(rule_evaluation_details$empirical_min_n) &
+          rule_evaluation_details$empirical_min_n <=
+          rule_sample_size
+      )
+  ),
+  all(
+    !rule_evaluation_details$dkw_pass |
+      (
+        !is.na(rule_evaluation_details$dkw_min_n) &
+          rule_evaluation_details$dkw_min_n <=
+          rule_sample_size
+      )
+  )
+)
+
+cat("Sample size rule guideline consistency checks passed.\n")
+
+print(
+  rule_evaluation_details |>
+    select(
+      distribution_id,
+      family,
+      setting,
+      threshold,
+      kd,
+      dkw_lower,
+      dkw_upper,
+      empirical_pass,
+      status,
+      stable_dkw_pass,
+      stable_min_n
+    ),
+  n = Inf,
+  width = Inf
+)
+
+rule_evaluation_summary <- rule_evaluation_details |>
+  group_by(threshold) |>
+  summarise(
+    total_settings = n(),
+    empirical_pass_settings = sum(empirical_pass),
+    dkw_pass_settings = sum(dkw_pass),
+    uncertain_settings = sum(status == "Uncertain"),
+    fail_settings = sum(status == "Fail"),
+    stable_pass_settings = sum(stable_dkw_pass),
+    stable_nonpass_settings = sum(!stable_dkw_pass),
+    empirical_pass_rate =
+      empirical_pass_settings / total_settings,
+    dkw_pass_rate =
+      dkw_pass_settings / total_settings,
+    uncertain_rate =
+      uncertain_settings / total_settings,
+    fail_rate =
+      fail_settings / total_settings,
+    stable_pass_rate =
+      stable_pass_settings / total_settings,
+    stable_nonpass_rate =
+      stable_nonpass_settings / total_settings,
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  nrow(rule_evaluation_summary) ==
+    length(accuracy_thresholds),
+  all(
+    rule_evaluation_summary$total_settings ==
+      nrow(distribution_grid)
+  ),
+  all(
+    rule_evaluation_summary$dkw_pass_settings +
+      rule_evaluation_summary$uncertain_settings +
+      rule_evaluation_summary$fail_settings ==
+      rule_evaluation_summary$total_settings
+  ),
+  all(
+    rule_evaluation_summary$stable_pass_settings +
+      rule_evaluation_summary$stable_nonpass_settings ==
+      rule_evaluation_summary$total_settings
+  ),
+  all(
+    rule_evaluation_summary$stable_pass_settings <=
+      rule_evaluation_summary$dkw_pass_settings
+  ),
+  all(
+    rule_evaluation_summary$dkw_pass_settings <=
+      rule_evaluation_summary$empirical_pass_settings
+  )
+)
+
+cat("Overall sample size rule summary checks passed.\n")
+
+print(
+  rule_evaluation_summary,
+  n = Inf,
+  width = Inf
+)
+
+rule_family_summary <- rule_evaluation_details |>
+  group_by(
+    family,
+    threshold
+  ) |>
+  summarise(
+    total_settings = n(),
+    empirical_pass_settings = sum(empirical_pass),
+    dkw_pass_settings = sum(dkw_pass),
+    uncertain_settings = sum(status == "Uncertain"),
+    fail_settings = sum(status == "Fail"),
+    stable_pass_settings = sum(stable_dkw_pass),
+    stable_nonpass_settings = sum(!stable_dkw_pass),
+    stable_pass_rate =
+      stable_pass_settings / total_settings,
+    .groups = "drop"
+  ) |>
+  arrange(
+    match(family, plot_family_levels),
+    desc(threshold)
+  )
+
+rule_family_accounting <- rule_family_summary |>
+  group_by(threshold) |>
+  summarise(
+    across(
+      c(
+        total_settings,
+        empirical_pass_settings,
+        dkw_pass_settings,
+        uncertain_settings,
+        fail_settings,
+        stable_pass_settings,
+        stable_nonpass_settings
+      ),
+      sum
+    ),
+    .groups = "drop"
+  ) |>
+  arrange(desc(threshold))
+
+stopifnot(
+  nrow(rule_family_summary) ==
+    length(plot_family_levels) *
+      length(accuracy_thresholds),
+  isTRUE(all.equal(
+    rule_family_accounting,
+    rule_evaluation_summary |>
+      select(all_of(names(rule_family_accounting))),
+    check.attributes = FALSE
+  ))
+)
+
+cat("Family-specific sample size rule summary checks passed.\n")
+
+print(
+  rule_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+rule_unsupported_settings <- rule_evaluation_details |>
+  filter(!stable_dkw_pass) |>
+  mutate(
+    stable_sample_size_ratio =
+      stable_min_n / rule_sample_size
+  ) |>
+  select(
+    distribution_id,
+    family,
+    setting,
+    threshold,
+    kd,
+    status,
+    stable_min_n,
+    stable_sample_size_ratio
+  ) |>
+  arrange(
+    desc(threshold),
+    desc(stable_min_n),
+    distribution_id
+  )
+
+stopifnot(
+  nrow(rule_unsupported_settings) ==
+    sum(rule_evaluation_summary$stable_nonpass_settings),
+  all(
+    is.na(rule_unsupported_settings$stable_min_n) |
+      rule_unsupported_settings$stable_min_n >
+        rule_sample_size
+  )
+)
+
+cat("Unsupported sample size rule accounting checks passed.\n")
+
+print(
+  rule_unsupported_settings,
+  n = Inf,
+  width = Inf
+)
+
+rule_validation_summary <- tibble::tibble(
+  validation = c(
+    "Sample size rule evaluation data",
+    "Sample size rule stability",
+    "Guideline consistency",
+    "Overall sample size rule summary",
+    "Family-specific sample size rule summary",
+    "Unsupported setting accounting"
+  ),
+  result = rep("Passed", 6L)
+)
+
+print(
+  rule_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All evaluations of the n >= 30 rule successfully completed and validated.\n")
+```
+
+## 11.4 Confidence Interval Coverage and Tail Noncoverage Results
+
+```{r}
+coverage_results_tolerance <- tail_coverage_tolerance
+
+tail_imbalance_tolerance <- 0.01
+
+coverage_numerical_tolerance <- 1e-12
+
+nominal_tail_probability <- (1 - confidence_level) / 2
+
+coverage_results_data <- final_summary |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    coverage_error,
+    lower_noncoverage,
+    upper_noncoverage,
+    all_of(status_columns)
+  ) |>
+  mutate(
+    absolute_coverage_error = abs(coverage_error),
+    lower_tail_error =
+      lower_noncoverage - nominal_tail_probability,
+    upper_tail_error =
+      upper_noncoverage - nominal_tail_probability,
+    absolute_tail_imbalance =
+      abs(lower_noncoverage - upper_noncoverage),
+    maximum_absolute_tail_error = pmax(
+      abs(lower_tail_error),
+      abs(upper_tail_error)
+    ),
+    near_nominal_coverage =
+      absolute_coverage_error <=
+        coverage_results_tolerance +
+        coverage_numerical_tolerance,
+    opposite_tail_errors =
+      lower_tail_error * upper_tail_error < 0 &
+      abs(lower_tail_error) >
+        coverage_numerical_tolerance &
+      abs(upper_tail_error) >
+        coverage_numerical_tolerance,
+    substantial_tail_imbalance =
+      absolute_tail_imbalance >=
+        tail_imbalance_tolerance -
+        coverage_numerical_tolerance,
+    near_nominal_with_cancellation =
+      near_nominal_coverage &
+      opposite_tail_errors,
+    near_nominal_with_substantial_imbalance =
+      near_nominal_coverage &
+      substantial_tail_imbalance
+  ) |>
+  arrange(distribution_id, n)
+
+stopifnot(
+  nrow(coverage_results_data) == nrow(final_summary),
+  identical(
+    coverage_results_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  !anyDuplicated(coverage_results_data$scenario_id),
+  n_distinct(coverage_results_data$family) ==
+    n_distinct(final_summary$family),
+  n_distinct(coverage_results_data$distribution_id) ==
+    nrow(distribution_grid),
+  !anyNA(coverage_results_data),
+  all(
+    coverage_results_data$coverage >= 0 &
+      coverage_results_data$coverage <= 1
+  ),
+  all(
+    coverage_results_data$lower_noncoverage >= 0 &
+      coverage_results_data$lower_noncoverage <= 1
+  ),
+  all(
+    coverage_results_data$upper_noncoverage >= 0 &
+      coverage_results_data$upper_noncoverage <= 1
+  ),
+  all(
+    coverage_results_data$absolute_tail_imbalance >= 0
+  )
+)
+
+cat("Coverage and tail noncoverage data checks passed.\n")
+
+stopifnot(
+  all(abs(
+    coverage_results_data$coverage +
+      coverage_results_data$lower_noncoverage +
+      coverage_results_data$upper_noncoverage - 1
+  ) < coverage_numerical_tolerance),
+  all(abs(
+    coverage_results_data$coverage_error -
+      (
+        coverage_results_data$coverage -
+          confidence_level
+      )
+  ) < coverage_numerical_tolerance),
+  all(abs(
+    coverage_results_data$coverage_error +
+      coverage_results_data$lower_tail_error +
+      coverage_results_data$upper_tail_error
+  ) < coverage_numerical_tolerance),
+  all(
+    coverage_results_data$absolute_coverage_error <=
+      2 * coverage_results_data$kd +
+      coverage_numerical_tolerance
+  ),
+  all(
+    abs(coverage_results_data$lower_tail_error) <=
+      coverage_results_data$kd +
+      coverage_numerical_tolerance
+  ),
+  all(
+    abs(coverage_results_data$upper_tail_error) <=
+      coverage_results_data$kd +
+      coverage_numerical_tolerance
+  )
+)
+
+cat("Coverage and tail error mathematical consistency checks passed.\n")
+
+coverage_results_overall_summary <- coverage_results_data |>
+  summarise(
+    total_scenarios = n(),
+    nominal_coverage = confidence_level,
+    coverage_tolerance = coverage_results_tolerance,
+    minimum_coverage = min(coverage),
+    maximum_coverage = max(coverage),
+    mean_coverage = mean(coverage),
+    mean_absolute_coverage_error =
+      mean(absolute_coverage_error),
+    maximum_absolute_coverage_error =
+      max(absolute_coverage_error),
+    near_nominal_scenarios =
+      sum(near_nominal_coverage),
+    outside_tolerance_scenarios =
+      sum(!near_nominal_coverage),
+    near_nominal_rate =
+      mean(near_nominal_coverage),
+    maximum_absolute_tail_imbalance =
+      max(absolute_tail_imbalance),
+    maximum_absolute_tail_error =
+      max(maximum_absolute_tail_error),
+    .groups = "drop"
+  )
+
+stopifnot(
+  coverage_results_overall_summary$total_scenarios ==
+    nrow(final_summary),
+  coverage_results_overall_summary$near_nominal_scenarios +
+    coverage_results_overall_summary$outside_tolerance_scenarios ==
+    nrow(final_summary),
+  coverage_results_overall_summary$minimum_coverage ==
+    min(final_summary$coverage),
+  coverage_results_overall_summary$maximum_coverage ==
+    max(final_summary$coverage),
+  coverage_results_overall_summary$maximum_absolute_coverage_error ==
+    max(abs(final_summary$coverage_error))
+)
+
+cat("Overall coverage results checks passed.\n")
+
+print(
+  coverage_results_overall_summary,
+  width = Inf
+)
+
+coverage_results_family_summary <- coverage_results_data |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    n_scenarios = n(),
+    minimum_coverage = min(coverage),
+    maximum_coverage = max(coverage),
+    mean_absolute_coverage_error =
+      mean(absolute_coverage_error),
+    maximum_absolute_coverage_error =
+      max(absolute_coverage_error),
+    near_nominal_scenarios =
+      sum(near_nominal_coverage),
+    near_nominal_rate =
+      mean(near_nominal_coverage),
+    maximum_absolute_tail_imbalance =
+      max(absolute_tail_imbalance),
+    opposite_tail_error_scenarios =
+      sum(opposite_tail_errors),
+    near_nominal_cancellation_scenarios =
+      sum(near_nominal_with_cancellation),
+    near_nominal_substantial_imbalance_scenarios =
+      sum(near_nominal_with_substantial_imbalance),
+    .groups = "drop"
+  ) |>
+  arrange(match(family, plot_family_levels))
+
+stopifnot(
+  nrow(coverage_results_family_summary) ==
+    length(plot_family_levels),
+  sum(coverage_results_family_summary$n_settings) ==
+    nrow(distribution_grid),
+  sum(coverage_results_family_summary$n_scenarios) ==
+    nrow(final_summary),
+  sum(
+    coverage_results_family_summary$near_nominal_scenarios
+  ) ==
+    coverage_results_overall_summary$near_nominal_scenarios,
+  max(
+    coverage_results_family_summary$maximum_absolute_tail_imbalance
+  ) ==
+    coverage_results_overall_summary$maximum_absolute_tail_imbalance,
+  all(
+    coverage_results_family_summary$near_nominal_rate >= 0 &
+      coverage_results_family_summary$near_nominal_rate <= 1
+  )
+)
+
+cat("Family-specific coverage results checks passed.\n")
+
+print(
+  coverage_results_family_summary,
+  n = Inf,
+  width = Inf
+)
+
+coverage_accuracy_data <- coverage_results_data |>
+  pivot_longer(
+    cols = all_of(status_columns),
+    names_to = "threshold",
+    names_prefix = "status_",
+    values_to = "status"
+  ) |>
+  mutate(
+    threshold = as.numeric(threshold),
+    empirical_pass = kd <= threshold
+  ) |>
+  arrange(
+    distribution_id,
+    n,
+    match(threshold, accuracy_thresholds)
+  )
+
+stopifnot(
+  nrow(coverage_accuracy_data) ==
+    nrow(final_summary) *
+    length(accuracy_thresholds),
+  !anyDuplicated(
+    coverage_accuracy_data[
+      c("scenario_id", "threshold")
+    ]
+  ),
+  all(
+    coverage_accuracy_data$threshold %in%
+      accuracy_thresholds
+  ),
+  all(
+    coverage_accuracy_data$status %in%
+      c("Pass", "Fail", "Uncertain")
+  ),
+  all(
+    coverage_accuracy_data$empirical_pass[
+      coverage_accuracy_data$status == "Pass"
+    ]
+  ),
+  all(
+    !coverage_accuracy_data$empirical_pass[
+      coverage_accuracy_data$status == "Fail"
+    ]
+  )
+)
+
+cat("Coverage and accuracy comparison data checks passed.\n")
+
+coverage_accuracy_comparison_summary <- coverage_accuracy_data |>
+  filter(near_nominal_coverage) |>
+  group_by(threshold) |>
+  summarise(
+    near_nominal_scenarios = n(),
+    empirical_pass_scenarios =
+      sum(empirical_pass),
+    empirical_nonpass_scenarios =
+      sum(!empirical_pass),
+    dkw_pass_scenarios =
+      sum(status == "Pass"),
+    uncertain_scenarios =
+      sum(status == "Uncertain"),
+    fail_scenarios =
+      sum(status == "Fail"),
+    dkw_nonpass_scenarios =
+      sum(status != "Pass"),
+    empirical_nonpass_rate =
+      mean(!empirical_pass),
+    dkw_pass_rate =
+      mean(status == "Pass"),
+    uncertain_rate =
+      mean(status == "Uncertain"),
+    fail_rate =
+      mean(status == "Fail"),
+    dkw_nonpass_rate =
+      mean(status != "Pass"),
+    .groups = "drop"
+  ) |>
+  arrange(match(threshold, accuracy_thresholds))
+
+stopifnot(
+  nrow(coverage_accuracy_comparison_summary) ==
+    length(accuracy_thresholds),
+  all(
+    coverage_accuracy_comparison_summary$near_nominal_scenarios ==
+      coverage_results_overall_summary$near_nominal_scenarios
+  ),
+  all(
+    coverage_accuracy_comparison_summary$empirical_pass_scenarios +
+      coverage_accuracy_comparison_summary$empirical_nonpass_scenarios ==
+      coverage_accuracy_comparison_summary$near_nominal_scenarios
+  ),
+  all(
+    coverage_accuracy_comparison_summary$dkw_pass_scenarios +
+      coverage_accuracy_comparison_summary$uncertain_scenarios +
+      coverage_accuracy_comparison_summary$fail_scenarios ==
+      coverage_accuracy_comparison_summary$near_nominal_scenarios
+  ),
+  all(
+    coverage_accuracy_comparison_summary$uncertain_scenarios +
+      coverage_accuracy_comparison_summary$fail_scenarios ==
+      coverage_accuracy_comparison_summary$dkw_nonpass_scenarios
+  ),
+  all(
+    coverage_accuracy_comparison_summary$dkw_pass_scenarios <=
+      coverage_accuracy_comparison_summary$empirical_pass_scenarios
+  )
+)
+
+cat("Coverage and accuracy comparison summary checks passed.\n")
+
+print(
+  coverage_accuracy_comparison_summary,
+  n = Inf,
+  width = Inf
+)
+
+coverage_tail_cancellation_summary <- coverage_results_data |>
+  summarise(
+    total_scenarios = n(),
+    nominal_tail_probability =
+      nominal_tail_probability,
+    coverage_tolerance =
+      coverage_results_tolerance,
+    tail_imbalance_tolerance =
+      tail_imbalance_tolerance,
+    opposite_tail_error_scenarios =
+      sum(opposite_tail_errors),
+    near_nominal_scenarios =
+      sum(near_nominal_coverage),
+    near_nominal_cancellation_scenarios =
+      sum(near_nominal_with_cancellation),
+    near_nominal_substantial_imbalance_scenarios =
+      sum(near_nominal_with_substantial_imbalance),
+    near_nominal_substantial_cancellation_scenarios =
+      sum(
+        near_nominal_with_cancellation &
+          substantial_tail_imbalance
+      ),
+    maximum_near_nominal_tail_imbalance =
+      max(
+        absolute_tail_imbalance[
+          near_nominal_coverage
+        ]
+      ),
+    near_nominal_cancellation_rate =
+      sum(near_nominal_with_cancellation) /
+      sum(near_nominal_coverage),
+    near_nominal_substantial_imbalance_rate =
+      sum(near_nominal_with_substantial_imbalance) /
+      sum(near_nominal_coverage),
+    .groups = "drop"
+  )
+
+stopifnot(
+  coverage_tail_cancellation_summary$total_scenarios ==
+    nrow(final_summary),
+  coverage_tail_cancellation_summary$near_nominal_scenarios ==
+    coverage_results_overall_summary$near_nominal_scenarios,
+  coverage_tail_cancellation_summary$opposite_tail_error_scenarios ==
+    sum(
+      coverage_results_family_summary$opposite_tail_error_scenarios
+    ),
+  coverage_tail_cancellation_summary$near_nominal_cancellation_scenarios ==
+    sum(
+      coverage_results_family_summary$near_nominal_cancellation_scenarios
+    ),
+  coverage_tail_cancellation_summary$near_nominal_substantial_imbalance_scenarios ==
+    sum(
+      coverage_results_family_summary$near_nominal_substantial_imbalance_scenarios
+    ),
+  coverage_tail_cancellation_summary$near_nominal_substantial_cancellation_scenarios <=
+    coverage_tail_cancellation_summary$near_nominal_cancellation_scenarios,
+  coverage_tail_cancellation_summary$near_nominal_substantial_cancellation_scenarios <=
+    coverage_tail_cancellation_summary$near_nominal_substantial_imbalance_scenarios
+)
+
+cat("Tail error cancellation summary checks passed.\n")
+
+print(
+  coverage_tail_cancellation_summary,
+  width = Inf
+)
+
+coverage_cancellation_report_examples <- coverage_results_data |>
+  filter(
+    near_nominal_with_cancellation
+  ) |>
+  arrange(
+    desc(absolute_tail_imbalance),
+    distribution_id,
+    n
+  ) |>
+  slice_head(n = 5L) |>
+  select(
+    scenario_id,
+    family,
+    setting,
+    n,
+    B,
+    kd,
+    coverage,
+    coverage_error,
+    lower_noncoverage,
+    upper_noncoverage,
+    lower_tail_error,
+    upper_tail_error,
+    absolute_tail_imbalance,
+    all_of(status_columns)
+  )
+
+stopifnot(
+  nrow(coverage_cancellation_report_examples) ==
+    min(
+      5L,
+      coverage_tail_cancellation_summary$near_nominal_cancellation_scenarios
+    ),
+  all(
+    abs(coverage_cancellation_report_examples$coverage_error) <=
+      coverage_results_tolerance +
+      coverage_numerical_tolerance
+  ),
+  all(
+    coverage_cancellation_report_examples$lower_tail_error *
+      coverage_cancellation_report_examples$upper_tail_error < 0
+  ),
+  all(
+    diff(
+      coverage_cancellation_report_examples$absolute_tail_imbalance
+    ) <= 0
+  )
+)
+
+cat("Representative tail cancellation example checks passed.\n")
+
+print(
+  coverage_cancellation_report_examples,
+  n = Inf,
+  width = Inf
+)
+
+coverage_results_validation_summary <- tibble::tibble(
+  validation = c(
+    "Coverage and tail noncoverage data",
+    "Coverage and tail error mathematical consistency",
+    "Overall coverage results",
+    "Family-specific coverage results",
+    "Coverage and accuracy comparison data",
+    "Coverage and accuracy comparison summary",
+    "Tail error cancellation summary",
+    "Representative tail cancellation examples"
+  ),
+  result = rep("Passed", 8L)
+)
+
+print(
+  coverage_results_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All confidence interval coverage and tail noncoverage results successfully summarized and validated.\n")
+```
+
+## 11.5 Monte Carlo Refinement Results
+
+```{r}
+refinement_results_data <- final_refinement_comparison |>
+  mutate(
+    additional_replications = B_final - B_initial,
+    kd_change = kd_final - kd_initial,
+    absolute_kd_change = abs(kd_change),
+    resolved = uncertain_initial & !uncertain_final,
+    newly_uncertain = !uncertain_initial & uncertain_final
+  )
+
+stopifnot(
+  nrow(refinement_results_data) == nrow(final_summary),
+  !anyDuplicated(refinement_results_data$scenario_id),
+  identical(
+    refinement_results_data$scenario_id,
+    final_summary$scenario_id
+  ),
+  all(
+    refinement_results_data$B_initial == B_main
+  ),
+  all(
+    refinement_results_data$B_final == final_summary$B
+  ),
+  all(
+    refinement_results_data$was_refined ==
+      final_summary$was_refined
+  ),
+  all(
+    refinement_results_data$uncertain_final ==
+      final_summary$any_uncertain
+  ),
+  all(
+    refinement_results_data$uncertain_initial ==
+      refinement_results_data$was_refined
+  ),
+  all(
+    refinement_results_data$additional_replications[
+      refinement_results_data$was_refined
+    ] == B_additional
+  ),
+  all(
+    refinement_results_data$additional_replications[
+      !refinement_results_data$was_refined
+    ] == 0
+  ),
+  all(abs(
+    refinement_results_data$kd_final -
+      final_summary$kd
+  ) < 1e-12),
+  all(
+    refinement_results_data$absolute_kd_change[
+      !refinement_results_data$was_refined
+    ] == 0
+  )
+)
+
+cat("Monte Carlo refinement results data checks passed.\n")
+
+overall_refinement_results <- refinement_results_data |>
+  summarise(
+    total_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    unrefined_scenarios = sum(!was_refined),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(resolved),
+    newly_uncertain_scenarios = sum(newly_uncertain),
+    refinement_rate =
+      refined_scenarios / total_scenarios,
+    initial_uncertain_rate =
+      initial_uncertain / total_scenarios,
+    final_uncertain_rate =
+      final_uncertain / total_scenarios,
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_scenarios / initial_uncertain,
+      NA_real_
+    ),
+    absolute_uncertainty_reduction =
+      initial_uncertain_rate - final_uncertain_rate,
+    mean_absolute_kd_change =
+      mean(absolute_kd_change[was_refined]),
+    median_absolute_kd_change =
+      median(absolute_kd_change[was_refined]),
+    maximum_absolute_kd_change =
+      max(absolute_kd_change[was_refined])
+  )
+
+stopifnot(
+  overall_refinement_results$total_scenarios ==
+    cumulative_simulation_summary$total_scenarios,
+  overall_refinement_results$refined_scenarios ==
+    cumulative_simulation_summary$scenarios_B_refined,
+  overall_refinement_results$unrefined_scenarios +
+    overall_refinement_results$refined_scenarios ==
+    overall_refinement_results$total_scenarios,
+  overall_refinement_results$initial_uncertain ==
+    overall_refinement_results$refined_scenarios,
+  overall_refinement_results$final_uncertain ==
+    cumulative_simulation_summary$remaining_uncertain_scenarios,
+  overall_refinement_results$initial_uncertain -
+    overall_refinement_results$resolved_scenarios +
+    overall_refinement_results$newly_uncertain_scenarios ==
+    overall_refinement_results$final_uncertain,
+  overall_refinement_results$newly_uncertain_scenarios == 0L,
+  overall_refinement_results$resolved_scenarios ==
+    refinement_visualization_effect_summary$resolved_scenarios,
+  abs(
+    overall_refinement_results$resolution_rate -
+      refinement_visualization_effect_summary$resolution_rate
+  ) < 1e-12
+)
+
+cat("Overall Monte Carlo refinement results checks passed.\n")
+
+print(
+  overall_refinement_results,
+  width = Inf
+)
+
+dkw_refinement_results <- tibble::tibble(
+  initial_replications = B_main,
+  refined_replications = B_refined,
+  additional_replications = B_additional,
+  stage_error_probability = alpha_stage,
+  initial_dkw_epsilon = sqrt(
+    log(2 / alpha_stage) / (2 * B_main)
+  ),
+  refined_dkw_epsilon = sqrt(
+    log(2 / alpha_stage) / (2 * B_refined)
+  )
+) |>
+  mutate(
+    absolute_reduction =
+      initial_dkw_epsilon - refined_dkw_epsilon,
+    relative_reduction =
+      absolute_reduction / initial_dkw_epsilon,
+    percentage_reduction =
+      100 * relative_reduction,
+    replication_increase_factor =
+      refined_replications / initial_replications
+  )
+
+stopifnot(
+  dkw_refinement_results$initial_dkw_epsilon >
+    dkw_refinement_results$refined_dkw_epsilon,
+  abs(
+    dkw_refinement_results$relative_reduction -
+      (1 - sqrt(B_main / B_refined))
+  ) < 1e-12,
+  abs(
+    dkw_refinement_results$initial_dkw_epsilon -
+      refinement_uncertainty_summary$initial_dkw_epsilon
+  ) < 1e-12,
+  abs(
+    dkw_refinement_results$refined_dkw_epsilon -
+      refinement_uncertainty_summary$refined_dkw_epsilon
+  ) < 1e-12,
+  abs(
+    dkw_refinement_results$relative_reduction -
+      refinement_uncertainty_summary$relative_reduction
+  ) < 1e-12
+)
+
+cat("DKW uncertainty reduction results checks passed.\n")
+
+print(
+  dkw_refinement_results,
+  width = Inf
+)
+
+refinement_transition_data <- refinement_results_data |>
+  select(
+    scenario_id,
+    distribution_id,
+    family,
+    setting,
+    n,
+    was_refined,
+    matches("^(initial|final)_status_")
+  ) |>
+  tidyr::pivot_longer(
+    cols = matches("^(initial|final)_status_"),
+    names_to = c(".value", "threshold"),
+    names_pattern = "^(initial|final)_status_(.*)$"
+  ) |>
+  rename(
+    initial_status = initial,
+    final_status = final
+  ) |>
+  mutate(
+    threshold = as.numeric(threshold),
+    initial_status = factor(
+      initial_status,
+      levels = plot_status_levels
+    ),
+    final_status = factor(
+      final_status,
+      levels = plot_status_levels
+    )
+  ) |>
+  arrange(
+    match(threshold, accuracy_thresholds),
+    distribution_id,
+    n
+  )
+
+stopifnot(
+  nrow(refinement_transition_data) ==
+    nrow(final_summary) * length(accuracy_thresholds),
+  !anyNA(refinement_transition_data$threshold),
+  !anyNA(refinement_transition_data$initial_status),
+  !anyNA(refinement_transition_data$final_status),
+  !anyDuplicated(
+    refinement_transition_data[
+      c("scenario_id", "threshold")
+    ]
+  ),
+  all(
+    table(refinement_transition_data$scenario_id) ==
+      length(accuracy_thresholds)
+  ),
+  all(
+    refinement_transition_data$initial_status[
+      !refinement_transition_data$was_refined
+    ] ==
+      refinement_transition_data$final_status[
+        !refinement_transition_data$was_refined
+      ]
+  )
+)
+
+cat("Refinement classification transition data checks passed.\n")
+
+refinement_transition_summary <- refinement_transition_data |>
+  count(
+    threshold,
+    initial_status,
+    final_status,
+    name = "n_scenarios"
+  ) |>
+  tidyr::complete(
+    threshold,
+    initial_status,
+    final_status,
+    fill = list(n_scenarios = 0L)
+  ) |>
+  group_by(
+    threshold,
+    initial_status
+  ) |>
+  mutate(
+    initial_status_total = sum(n_scenarios),
+    transition_rate = ifelse(
+      initial_status_total > 0,
+      n_scenarios / initial_status_total,
+      NA_real_
+    )
+  ) |>
+  ungroup() |>
+  arrange(
+    match(threshold, accuracy_thresholds),
+    initial_status,
+    final_status
+  )
+
+refinement_transition_totals <- refinement_transition_summary |>
+  group_by(threshold) |>
+  summarise(
+    total_scenarios = sum(n_scenarios),
+    .groups = "drop"
+  )
+
+refinement_transition_rate_checks <- refinement_transition_summary |>
+  group_by(
+    threshold,
+    initial_status
+  ) |>
+  summarise(
+    initial_status_total = first(initial_status_total),
+    total_transition_rate = sum(transition_rate),
+    .groups = "drop"
+  )
+
+stopifnot(
+  nrow(refinement_transition_summary) ==
+    length(accuracy_thresholds) *
+      length(plot_status_levels)^2,
+  all(
+    refinement_transition_summary$n_scenarios >= 0
+  ),
+  all(
+    refinement_transition_totals$total_scenarios ==
+      nrow(final_summary)
+  ),
+  all(abs(
+    refinement_transition_rate_checks$total_transition_rate[
+      refinement_transition_rate_checks$initial_status_total > 0
+    ] - 1
+  ) < 1e-12)
+)
+
+cat("Refinement classification transition summary checks passed.\n")
+
+print(
+  refinement_transition_summary,
+  n = Inf,
+  width = Inf
+)
+
+threshold_refinement_results <- refinement_transition_data |>
+  group_by(threshold) |>
+  summarise(
+    total_scenarios = n(),
+    initial_pass = sum(initial_status == "Pass"),
+    initial_uncertain = sum(initial_status == "Uncertain"),
+    initial_fail = sum(initial_status == "Fail"),
+    final_pass = sum(final_status == "Pass"),
+    final_uncertain = sum(final_status == "Uncertain"),
+    final_fail = sum(final_status == "Fail"),
+    uncertain_to_pass = sum(
+      initial_status == "Uncertain" &
+        final_status == "Pass"
+    ),
+    uncertain_to_fail = sum(
+      initial_status == "Uncertain" &
+        final_status == "Fail"
+    ),
+    uncertain_to_uncertain = sum(
+      initial_status == "Uncertain" &
+        final_status == "Uncertain"
+    ),
+    newly_uncertain = sum(
+      initial_status != "Uncertain" &
+        final_status == "Uncertain"
+    ),
+    resolved_classifications =
+      uncertain_to_pass + uncertain_to_fail,
+    changed_classifications = sum(
+      initial_status != final_status
+    ),
+    .groups = "drop"
+  ) |>
+  mutate(
+    initial_uncertain_rate =
+      initial_uncertain / total_scenarios,
+    final_uncertain_rate =
+      final_uncertain / total_scenarios,
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_classifications / initial_uncertain,
+      NA_real_
+    ),
+    pass_rate_increase =
+      (final_pass - initial_pass) / total_scenarios,
+    uncertainty_rate_reduction =
+      initial_uncertain_rate - final_uncertain_rate
+  ) |>
+  arrange(
+    match(threshold, accuracy_thresholds)
+  )
+
+stopifnot(
+  nrow(threshold_refinement_results) ==
+    length(accuracy_thresholds),
+  all(
+    threshold_refinement_results$total_scenarios ==
+      nrow(final_summary)
+  ),
+  all(
+    threshold_refinement_results$initial_pass +
+      threshold_refinement_results$initial_uncertain +
+      threshold_refinement_results$initial_fail ==
+      threshold_refinement_results$total_scenarios
+  ),
+  all(
+    threshold_refinement_results$final_pass +
+      threshold_refinement_results$final_uncertain +
+      threshold_refinement_results$final_fail ==
+      threshold_refinement_results$total_scenarios
+  ),
+  all(
+    threshold_refinement_results$uncertain_to_pass +
+      threshold_refinement_results$uncertain_to_fail +
+      threshold_refinement_results$uncertain_to_uncertain ==
+      threshold_refinement_results$initial_uncertain
+  ),
+  all(
+    threshold_refinement_results$initial_uncertain -
+      threshold_refinement_results$resolved_classifications +
+      threshold_refinement_results$newly_uncertain ==
+      threshold_refinement_results$final_uncertain
+  ),
+  all(
+    threshold_refinement_results$final_pass ==
+      vapply(
+        threshold_refinement_results$threshold,
+        function(x) {
+          sum(
+            final_summary[[paste0("status_", x)]] == "Pass"
+          )
+        },
+        integer(1)
+      )
+  ),
+  all(
+    threshold_refinement_results$final_fail ==
+      vapply(
+        threshold_refinement_results$threshold,
+        function(x) {
+          sum(
+            final_summary[[paste0("status_", x)]] == "Fail"
+          )
+        },
+        integer(1)
+      )
+  ),
+  all(
+    threshold_refinement_results$final_uncertain ==
+      vapply(
+        threshold_refinement_results$threshold,
+        function(x) {
+          sum(
+            final_summary[[paste0("status_", x)]] == "Uncertain"
+          )
+        },
+        integer(1)
+      )
+  )
+)
+
+cat("Threshold-specific refinement results checks passed.\n")
+
+print(
+  threshold_refinement_results,
+  n = Inf,
+  width = Inf
+)
+
+family_refinement_results <- refinement_results_data |>
+  group_by(family) |>
+  summarise(
+    n_settings = n_distinct(distribution_id),
+    total_scenarios = n(),
+    refined_scenarios = sum(was_refined),
+    unrefined_scenarios = sum(!was_refined),
+    initial_uncertain = sum(uncertain_initial),
+    final_uncertain = sum(uncertain_final),
+    resolved_scenarios = sum(resolved),
+    newly_uncertain_scenarios = sum(newly_uncertain),
+    initial_replications = sum(B_initial),
+    additional_replications = sum(additional_replications),
+    final_replications = sum(B_final),
+    .groups = "drop"
+  ) |>
+  mutate(
+    refinement_rate =
+      refined_scenarios / total_scenarios,
+    initial_uncertain_rate =
+      initial_uncertain / total_scenarios,
+    final_uncertain_rate =
+      final_uncertain / total_scenarios,
+    resolution_rate = ifelse(
+      initial_uncertain > 0,
+      resolved_scenarios / initial_uncertain,
+      NA_real_
+    )
+  ) |>
+  arrange(
+    match(family, plot_family_levels)
+  )
+
+stopifnot(
+  nrow(family_refinement_results) ==
+    n_distinct(final_summary$family),
+  sum(family_refinement_results$n_settings) ==
+    n_distinct(final_summary$distribution_id),
+  sum(family_refinement_results$total_scenarios) ==
+    overall_refinement_results$total_scenarios,
+  sum(family_refinement_results$refined_scenarios) ==
+    overall_refinement_results$refined_scenarios,
+  sum(family_refinement_results$initial_uncertain) ==
+    overall_refinement_results$initial_uncertain,
+  sum(family_refinement_results$final_uncertain) ==
+    overall_refinement_results$final_uncertain,
+  sum(family_refinement_results$resolved_scenarios) ==
+    overall_refinement_results$resolved_scenarios,
+  all(
+    family_refinement_results$initial_uncertain -
+      family_refinement_results$resolved_scenarios +
+      family_refinement_results$newly_uncertain_scenarios ==
+      family_refinement_results$final_uncertain
+  ),
+  sum(family_refinement_results$final_replications) ==
+    sum(final_summary$B),
+  all(
+    family_refinement_results$initial_replications +
+      family_refinement_results$additional_replications ==
+      family_refinement_results$final_replications
+  )
+)
+
+cat("Family-specific refinement results checks passed.\n")
+
+print(
+  family_refinement_results,
+  n = Inf,
+  width = Inf
+)
+
+refinement_efficiency_results <- tibble::tibble(
+  total_scenarios = nrow(refinement_results_data),
+  refined_scenarios = sum(
+    refinement_results_data$was_refined
+  ),
+  unrefined_scenarios = sum(
+    !refinement_results_data$was_refined
+  ),
+  initial_replications = sum(
+    refinement_results_data$B_initial
+  ),
+  additional_replications = sum(
+    refinement_results_data$additional_replications
+  ),
+  targeted_total_replications = sum(
+    refinement_results_data$B_final
+  ),
+  full_refinement_replications =
+    nrow(refinement_results_data) * B_refined
+) |>
+  mutate(
+    saved_replications =
+      full_refinement_replications -
+      targeted_total_replications,
+    relative_replication_savings =
+      saved_replications /
+      full_refinement_replications,
+    percentage_replication_savings =
+      100 * relative_replication_savings,
+    targeted_replication_fraction =
+      targeted_total_replications /
+      full_refinement_replications
+  )
+
+stopifnot(
+  refinement_efficiency_results$initial_replications ==
+    refinement_efficiency_results$total_scenarios * B_main,
+  refinement_efficiency_results$additional_replications ==
+    refinement_efficiency_results$refined_scenarios *
+      B_additional,
+  refinement_efficiency_results$initial_replications +
+    refinement_efficiency_results$additional_replications ==
+    refinement_efficiency_results$targeted_total_replications,
+  refinement_efficiency_results$targeted_total_replications ==
+    cumulative_simulation_summary$total_replications,
+  refinement_efficiency_results$saved_replications ==
+    refinement_efficiency_results$unrefined_scenarios *
+      B_additional,
+  refinement_efficiency_results$saved_replications >= 0,
+  abs(
+    refinement_efficiency_results$relative_replication_savings +
+      refinement_efficiency_results$targeted_replication_fraction -
+      1
+  ) < 1e-12
+)
+
+cat("Monte Carlo refinement efficiency checks passed.\n")
+
+print(
+  refinement_efficiency_results,
+  width = Inf
+)
+
+refinement_results_validation_summary <- tibble::tibble(
+  validation = c(
+    "Monte Carlo refinement results data",
+    "Overall Monte Carlo refinement results",
+    "DKW uncertainty reduction results",
+    "Refinement classification transition data",
+    "Refinement classification transition summary",
+    "Threshold-specific refinement results",
+    "Family-specific refinement results",
+    "Monte Carlo refinement efficiency"
+  ),
+  result = rep("Passed", 8L)
+)
+
+print(
+  refinement_results_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+cat("All Monte Carlo refinement results successfully summarized and validated.\n")
+```
+
+## 11.6 Statistical Results Validation and Export
+
+```{r}
+statistical_results_tables <- list(
+  report_overall_summary =
+    report_overall_summary,
+  report_family_summary =
+    report_family_summary,
+  report_accuracy_summary =
+    report_accuracy_summary,
+  report_family_accuracy_summary =
+    report_family_accuracy_summary,
+
+  complete_guideline_table =
+    complete_guideline_table,
+  report_guideline_table =
+    report_guideline_table,
+  guideline_redundancy_summary =
+    guideline_redundancy_summary,
+  guideline_range_summary =
+    guideline_range_summary,
+  guideline_table_summary =
+    guideline_table_summary,
+
+  rule_evaluation_details =
+    rule_evaluation_details,
+  rule_evaluation_summary =
+    rule_evaluation_summary,
+  rule_family_summary =
+    rule_family_summary,
+  rule_unsupported_settings =
+    rule_unsupported_settings,
+
+  coverage_results_overall_summary =
+    coverage_results_overall_summary,
+  coverage_results_family_summary =
+    coverage_results_family_summary,
+  coverage_accuracy_comparison_summary =
+    coverage_accuracy_comparison_summary,
+  coverage_tail_cancellation_summary =
+    coverage_tail_cancellation_summary,
+  coverage_cancellation_report_examples =
+    coverage_cancellation_report_examples,
+
+  overall_refinement_results =
+    overall_refinement_results,
+  dkw_refinement_results =
+    dkw_refinement_results,
+  refinement_transition_summary =
+    refinement_transition_summary,
+  threshold_refinement_results =
+    threshold_refinement_results,
+  family_refinement_results =
+    family_refinement_results,
+  refinement_efficiency_results =
+    refinement_efficiency_results
+)
+
+statistical_results_sections <- rep(
+  c(
+    "11.1",
+    "11.2",
+    "11.3",
+    "11.4",
+    "11.5"
+  ),
+  times = c(4L, 5L, 4L, 5L, 6L)
+)
+
+stopifnot(
+  length(statistical_results_tables) == 24L,
+  length(statistical_results_sections) ==
+    length(statistical_results_tables),
+  !anyDuplicated(
+    names(statistical_results_tables)
+  ),
+  all(
+    vapply(
+      statistical_results_tables,
+      is.data.frame,
+      logical(1)
+    )
+  ),
+  all(
+    vapply(
+      statistical_results_tables,
+      nrow,
+      integer(1)
+    ) > 0L
+  ),
+  all(
+    vapply(
+      statistical_results_tables,
+      ncol,
+      integer(1)
+    ) > 0L
+  )
+)
+
+cat("Statistical results table completeness checks passed.\n")
+
+statistical_results_validation_summary <- bind_rows(
+  list(
+    "11.1" = report_overall_validation_summary,
+    "11.2" = guideline_table_validation_summary,
+    "11.3" = rule_validation_summary,
+    "11.4" = coverage_results_validation_summary,
+    "11.5" = refinement_results_validation_summary
+  ),
+  .id = "section"
+)
+
+stopifnot(
+  nrow(statistical_results_validation_summary) == 33L,
+  n_distinct(
+    statistical_results_validation_summary$section
+  ) == 5L,
+  !anyNA(statistical_results_validation_summary),
+  all(
+    statistical_results_validation_summary$result ==
+      "Passed"
+  ),
+  !anyDuplicated(
+    statistical_results_validation_summary[
+      c("section", "validation")
+    ]
+  ),
+  all(
+    as.integer(
+      table(
+        statistical_results_validation_summary$section
+      )
+    ) == c(5L, 6L, 6L, 8L, 8L)
+  )
+)
+
+cat("Combined statistical validation summary checks passed.\n")
+
+stopifnot(
+  report_overall_summary$total_scenarios ==
+    nrow(final_summary),
+  report_overall_summary$total_replications ==
+    sum(final_summary$B),
+  report_overall_summary$distribution_settings ==
+    nrow(distribution_grid),
+  report_overall_summary$remaining_uncertain_scenarios ==
+    sum(final_summary$any_uncertain),
+  nrow(complete_guideline_table) ==
+    nrow(distribution_grid),
+  nrow(report_guideline_table) ==
+    nrow(distribution_grid),
+  guideline_table_summary$complete_guideline_entries ==
+    guideline_construction_summary$guideline_entries,
+  nrow(rule_evaluation_details) ==
+    nrow(sample_size_guidelines),
+  coverage_results_overall_summary$total_scenarios ==
+    nrow(final_summary),
+  overall_refinement_results$total_scenarios ==
+    nrow(final_summary),
+  overall_refinement_results$refined_scenarios ==
+    sum(final_summary$was_refined),
+  overall_refinement_results$final_uncertain ==
+    sum(final_summary$any_uncertain),
+  refinement_efficiency_results$targeted_total_replications ==
+    sum(final_summary$B)
+)
+
+cat("Cross-section statistical consistency checks passed.\n")
+
+statistical_export_tables <- c(
+  statistical_results_tables,
+  list(
+    statistical_results_validation_summary =
+      statistical_results_validation_summary
+  )
+)
+
+statistical_export_sections <- c(
+  statistical_results_sections,
+  "11.6"
+)
+
+statistical_export_directory <- file.path(
+  "results",
+  "summary"
+)
+
+dir.create(
+  statistical_export_directory,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+statistical_export_paths <- file.path(
+  statistical_export_directory,
+  paste0(
+    names(statistical_export_tables),
+    ".csv"
+  )
+)
+
+stopifnot(
+  length(statistical_export_tables) == 25L,
+  length(statistical_export_sections) ==
+    length(statistical_export_tables),
+  length(statistical_export_paths) ==
+    length(statistical_export_tables),
+  !anyDuplicated(statistical_export_paths),
+  dir.exists(statistical_export_directory)
+)
+
+statistical_export_validation <- logical(
+  length(statistical_export_tables)
+)
+
+for (i in seq_along(statistical_export_tables)) {
+
+  export_data <- as.data.frame(
+    statistical_export_tables[[i]]
+  )
+
+  export_data[] <- lapply(
+    export_data,
+    function(x) {
+      if (is.factor(x)) {
+        as.character(x)
+      } else {
+        x
+      }
+    }
+  )
+
+  export_file <- statistical_export_paths[i]
+
+  write.csv(
+    export_data,
+    file = export_file,
+    row.names = FALSE,
+    fileEncoding = "UTF-8"
+  )
+
+  stopifnot(
+    file.exists(export_file),
+    file.info(export_file)$size > 0
+  )
+
+  export_column_classes <- vapply(
+    export_data,
+    function(x) class(x)[1L],
+    character(1)
+  )
+
+  reloaded_export_data <- read.csv(
+    export_file,
+    stringsAsFactors = FALSE,
+    check.names = FALSE,
+    colClasses = export_column_classes,
+    fileEncoding = "UTF-8"
+  )
+
+  stopifnot(
+    identical(
+      dim(reloaded_export_data),
+      dim(export_data)
+    ),
+    identical(
+      names(reloaded_export_data),
+      names(export_data)
+    ),
+    isTRUE(all.equal(
+      export_data,
+      reloaded_export_data,
+      tolerance = 1e-12,
+      check.attributes = FALSE
+    ))
+  )
+
+  statistical_export_validation[i] <- TRUE
+}
+
+stopifnot(
+  all(statistical_export_validation),
+  all(file.exists(statistical_export_paths)),
+  all(
+    file.info(statistical_export_paths)$size > 0
+  )
+)
+
+cat("All statistical result tables successfully exported.\n")
+cat("All statistical result CSV reloading checks passed.\n")
+
+statistical_results_export_summary <- tibble::tibble(
+  section = statistical_export_sections,
+  table = names(statistical_export_tables),
+  rows = vapply(
+    statistical_export_tables,
+    nrow,
+    integer(1)
+  ),
+  columns = vapply(
+    statistical_export_tables,
+    ncol,
+    integer(1)
+  ),
+  file = statistical_export_paths,
+  size_mb =
+    file.info(statistical_export_paths)$size / 1024^2,
+  validation_passed =
+    statistical_export_validation
+)
+
+stopifnot(
+  nrow(statistical_results_export_summary) ==
+    length(statistical_export_tables),
+  !anyDuplicated(
+    statistical_results_export_summary$table
+  ),
+  !anyDuplicated(
+    statistical_results_export_summary$file
+  ),
+  all(
+    statistical_results_export_summary$rows > 0
+  ),
+  all(
+    statistical_results_export_summary$columns > 0
+  ),
+  all(
+    statistical_results_export_summary$size_mb > 0
+  ),
+  all(
+    statistical_results_export_summary$validation_passed
+  )
+)
+
+cat("Statistical results export summary checks passed.\n")
+
+statistical_results_export_file <- file.path(
+  statistical_export_directory,
+  "statistical_results_export_summary.csv"
+)
+
+write.csv(
+  statistical_results_export_summary,
+  statistical_results_export_file,
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+stopifnot(
+  file.exists(statistical_results_export_file),
+  file.info(statistical_results_export_file)$size > 0
+)
+
+export_summary_reloaded <- read.csv(
+  statistical_results_export_file,
+  stringsAsFactors = FALSE,
+  check.names = FALSE,
+  colClasses = vapply(
+    statistical_results_export_summary,
+    function(x) class(x)[1L],
+    character(1)
+  ),
+  fileEncoding = "UTF-8"
+)
+
+stopifnot(
+  identical(
+    dim(export_summary_reloaded),
+    dim(statistical_results_export_summary)
+  ),
+  identical(
+    names(export_summary_reloaded),
+    names(statistical_results_export_summary)
+  ),
+  isTRUE(all.equal(
+    as.data.frame(statistical_results_export_summary),
+    export_summary_reloaded,
+    tolerance = 1e-12,
+    check.attributes = FALSE
+  ))
+)
+
+statistical_results_saved_files <- c(
+  statistical_export_paths,
+  statistical_results_export_file
+)
+
+stopifnot(
+  length(statistical_results_saved_files) == 26L,
+  !anyDuplicated(statistical_results_saved_files),
+  all(
+    file.exists(statistical_results_saved_files)
+  ),
+  all(
+    file.info(statistical_results_saved_files)$size > 0
+  )
+)
+
+statistical_results_overall_summary <- tibble::tibble(
+  statistical_subsections = n_distinct(
+    statistical_results_sections
+  ),
+  statistical_result_tables =
+    length(statistical_results_tables),
+  statistical_validation_checks =
+    nrow(statistical_results_validation_summary),
+  passed_validation_checks = sum(
+    statistical_results_validation_summary$result ==
+      "Passed"
+  ),
+  distribution_families =
+    n_distinct(final_summary$family),
+  distribution_settings =
+    nrow(distribution_grid),
+  simulation_scenarios =
+    nrow(final_summary),
+  total_replications =
+    sum(final_summary$B),
+  guideline_entries =
+    guideline_construction_summary$guideline_entries,
+  exported_csv_files =
+    length(statistical_results_saved_files),
+  validated_csv_files =
+    sum(statistical_export_validation) + 1L,
+  total_size_mb = sum(
+    file.info(statistical_results_saved_files)$size
+  ) / 1024^2
+)
+
+stopifnot(
+  statistical_results_overall_summary$
+    statistical_validation_checks ==
+    statistical_results_overall_summary$
+      passed_validation_checks,
+  statistical_results_overall_summary$
+    exported_csv_files ==
+    statistical_results_overall_summary$
+      validated_csv_files,
+  statistical_results_overall_summary$
+    total_replications ==
+    cumulative_simulation_summary$total_replications
+)
+
+print(
+  statistical_results_validation_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  statistical_results_export_summary,
+  n = Inf,
+  width = Inf
+)
+
+print(
+  statistical_results_overall_summary,
+  width = Inf
+)
+
+cat("Statistical results validation summary successfully saved.\n")
+cat("Statistical results export summary successfully saved.\n")
+cat("Statistical results summary CSV reloading checks passed.\n")
+cat("All statistical result files successfully saved and validated.\n")
+cat("Section 11: Statistical Results and Report Tables successfully completed.\n")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -1,0 +1,2 @@
+"total_scenarios","nominal_coverage","coverage_tolerance","minimum_coverage","maximum_coverage","mean_coverage","mean_absolute_coverage_error","maximum_absolute_coverage_error","near_nominal_scenarios","outside_tolerance_scenarios","near_nominal_rate","maximum_absolute_tail_imbalance","maximum_absolute_tail_error"
+198,0.95,0.005,0.9205,0.9793,0.95121595959596,0.00380181818181819,0.0295,154,44,0.777777777777778,0.0795,0.0545

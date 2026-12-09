@@ -1,0 +1,2 @@
+"total_scenarios","nominal_tail_probability","coverage_tolerance","tail_imbalance_tolerance","opposite_tail_error_scenarios","near_nominal_scenarios","near_nominal_cancellation_scenarios","near_nominal_substantial_imbalance_scenarios","near_nominal_substantial_cancellation_scenarios","maximum_near_nominal_tail_imbalance","near_nominal_cancellation_rate","near_nominal_substantial_imbalance_rate"
+198,0.025,0.005,0.01,137,154,105,26,26,0.0469,0.681818181818182,0.168831168831169

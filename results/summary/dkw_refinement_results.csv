@@ -1,0 +1,2 @@
+"initial_replications","refined_replications","additional_replications","stage_error_probability","initial_dkw_epsilon","refined_dkw_epsilon","absolute_reduction","relative_reduction","percentage_reduction","replication_increase_factor"
+10000,50000,40000,0.025,0.014802071873008,0.0066196877831767,0.00818238408983129,0.552786404500042,55.2786404500042,5

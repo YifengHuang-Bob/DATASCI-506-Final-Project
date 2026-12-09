@@ -1,0 +1,15 @@
+"family","threshold","total_settings","empirical_pass_settings","dkw_pass_settings","uncertain_settings","fail_settings","stable_pass_settings","stable_nonpass_settings","stable_pass_rate"
+"Normal",0.05,1,1,1,0,0,1,0,1
+"Normal",0.02,1,1,1,0,0,1,0,1
+"Gamma",0.05,3,3,3,0,0,3,0,1
+"Gamma",0.02,3,1,0,2,1,0,3,0
+"Student's t",0.05,3,3,3,0,0,3,0,1
+"Student's t",0.02,3,2,2,1,0,2,1,0.666666666666667
+"Bernoulli",0.05,3,0,0,0,3,0,3,0
+"Bernoulli",0.02,3,0,0,0,3,0,3,0
+"Log-normal",0.05,3,1,1,0,2,1,2,0.333333333333333
+"Log-normal",0.02,3,0,0,1,2,0,3,0
+"Poisson",0.05,3,2,2,0,1,2,1,0.666666666666667
+"Poisson",0.02,3,1,0,1,2,0,3,0
+"Normal Mixture",0.05,3,3,3,0,0,3,0,1
+"Normal Mixture",0.02,3,3,3,0,0,3,0,1
