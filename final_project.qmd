@@ -6445,7 +6445,9 @@ tail_scenario_summary <- plot_simulation_data |>
       abs(upper_tail_error)
     ),
     opposite_tail_errors =
-      lower_tail_error * upper_tail_error < 0
+      lower_tail_error * upper_tail_error < 0 &
+      abs(lower_tail_error) > 1e-12 &
+      abs(upper_tail_error) > 1e-12
   )
 
 stopifnot(
